@@ -118,7 +118,9 @@ export function useClockAndAlerts(): Date {
           : timerElapsed;
       const clock = formatSecondsClock(displaySec);
       const label = focusTask ? focusTask.title.slice(0, 16) : '专注中';
-      document.title = `[${clock}] ${label} · PlanTodo`;
+      const title = `[${clock}] ${label} · PlanTodo`;
+      document.title = title;
+      window.planDesktop?.updateTrayTooltip(title);
       return;
     }
 
@@ -127,9 +129,13 @@ export function useClockAndAlerts(): Date {
     );
     if (todayTasks.length > 0) {
       const done = todayTasks.filter((t) => t.status === 'done').length;
-      document.title = `(${done}/${todayTasks.length}) 今日 · PlanTodo`;
+      const title = `(${done}/${todayTasks.length}) 今日 · PlanTodo`;
+      document.title = title;
+      window.planDesktop?.updateTrayTooltip(title);
     } else {
-      document.title = 'PlanTodo · 日计';
+      const title = 'PlanTodo · 日计';
+      document.title = title;
+      window.planDesktop?.updateTrayTooltip(title);
     }
   }, [now, tasks, timerRunning, timerTaskId, timerMode, timerTarget, timerElapsed]);
 

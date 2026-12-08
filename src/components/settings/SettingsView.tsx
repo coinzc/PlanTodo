@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Download,
+  Monitor,
+  Pin,
+  Power,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
+import type { DesktopBridgeState } from '@/types/desktop';
 import type { ThemeMode } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
 import { formatMinutes, getLocalDateKey } from '@/utils/date';
@@ -21,6 +25,14 @@ export function SettingsView() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [desktopState, setDesktopState] = useState<DesktopBridgeState | null>(null);
+
+  useEffect(() => {
+    const bridge = window.planDesktop;
+    if (!bridge) return;
+    void bridge.getState().then(setDesktopState);
+    return bridge.onStateChanged(setDesktopState);
+  }, []);
 
   const handleToggleNotifications = async () => {
     if (settings.notificationsEnabled) {
@@ -296,6 +308,88 @@ export function SettingsView() {
           </div>
         </div>
       </section>
+
+      {/* Desktop Client Controls (only visible in Electron) */}
+      {desktopState && (
+        <section className="paper-card rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Monitor className="h-4 w-4" style={{ color: 'var(--accent-primary)' }} />
+              <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                桌面客户端状态
+              </h2>
+            </div>
+            <span className="font-numeric text-xs" style={{ color: 'var(--ink-muted)' }}>
+              v{desktopState.version}
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 text-xs">
+            <div
+              className="rounded-xl border p-3"
+              style={{
+                backgroundColor: 'var(--bg-surface-subtle)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <p style={{ color: 'var(--ink-muted)' }}>全局一键唤起 / 隐藏</p>
+              <p className="font-numeric mt-1 text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                {desktopState.shortcut}
+              </p>
+            </div>
+            <div
+              className="rounded-xl border p-3"
+              style={{
+                backgroundColor: 'var(--bg-surface-subtle)',
+                borderColor: 'var(--border-hairline)',
+              }}
+            >
+              <p style={{ color: 'var(--ink-muted)' }}>系统托盘常驻</p>
+              <p className="mt-1 text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                点击右上角关闭会最小化到托盘，悬停可看实时进度
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                const next = await window.planDesktop?.toggleAlwaysOnTop();
+                if (next) {
+                  setDesktopState(next);
+                  pushToast(next.alwaysOnTop ? '已开启窗口置顶' : '已取消窗口置顶', 'info');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: desktopState.alwaysOnTop
+                  ? 'var(--accent-primary)'
+                  : 'var(--bg-surface-subtle)',
+                color: desktopState.alwaysOnTop
+                  ? 'var(--accent-ink)'
+                  : 'var(--ink-primary)',
+              }}
+            >
+              <Pin className="h-3.5 w-3.5" />
+              {desktopState.alwaysOnTop ? '已置顶（点击取消）' : '开启窗口置顶'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.planDesktop?.quit()}
+              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: 'var(--signal-danger-soft)',
+                color: 'var(--signal-danger)',
+              }}
+            >
+              <Power className="h-3.5 w-3.5" />
+              彻底退出客户端
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Local-First Data Backup */}
       <section className="paper-card rounded-2xl p-5 space-y-4">

@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   BarChart3,
   CalendarClock,
   Inbox,
   Moon,
+  Pin,
+  PinOff,
   Settings,
   Sun,
   SunMedium,
@@ -50,6 +52,23 @@ export function AppShell({
   const dismissToast = usePlanStore((s) => s.dismissToast);
 
   const isDark = theme === 'dark';
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    const bridge = window.planDesktop;
+    if (!bridge) return;
+    setIsDesktop(true);
+    void bridge.getState().then((s) => setAlwaysOnTop(s.alwaysOnTop));
+    return bridge.onStateChanged((s) => setAlwaysOnTop(s.alwaysOnTop));
+  }, []);
+
+  const handleTogglePin = async () => {
+    const bridge = window.planDesktop;
+    if (!bridge) return;
+    const next = await bridge.toggleAlwaysOnTop();
+    setAlwaysOnTop(next.alwaysOnTop);
+  };
 
   const toggleTheme = () => {
     updateSettings({ theme: isDark ? 'light' : 'dark' });
@@ -76,15 +95,11 @@ export function AppShell({
         <div className="flex items-center justify-between px-2">
           <div>
             <div className="flex items-center gap-2">
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-lg font-editorial text-sm font-semibold"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                计
-              </span>
+              <img
+                src="./icon.png"
+                alt="PlanTodo"
+                className="h-7 w-7 rounded-lg object-cover"
+              />
               <span
                 className="font-editorial text-lg font-semibold"
                 style={{ color: 'var(--ink-primary)' }}
@@ -96,18 +111,43 @@ export function AppShell({
               现实预算 · 白昼节拍 · 晚间收尾
             </p>
           </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="切换浅色或深色主题"
-            className="rounded-lg p-2 transition-colors cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              color: 'var(--ink-secondary)',
-            }}
-          >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-1">
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                className="rounded-lg p-2 transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: alwaysOnTop
+                    ? 'var(--accent-primary)'
+                    : 'var(--bg-surface-subtle)',
+                  color: alwaysOnTop
+                    ? 'var(--accent-ink)'
+                    : 'var(--ink-secondary)',
+                }}
+              >
+                {alwaysOnTop ? (
+                  <PinOff className="h-4 w-4" />
+                ) : (
+                  <Pin className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="切换浅色或深色主题"
+              className="rounded-lg p-2 transition-colors cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface-subtle)',
+                color: 'var(--ink-secondary)',
+              }}
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
         {/* Navigation */}
@@ -184,18 +224,35 @@ export function AppShell({
         }}
       >
         <div className="flex items-center gap-2">
-          <span
-            className="flex h-6 w-6 items-center justify-center rounded-md font-editorial text-xs font-semibold"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
-          >
-            计
-          </span>
+          <img
+            src="./icon.png"
+            alt="PlanTodo"
+            className="h-6 w-6 rounded-md object-cover"
+          />
           <span className="font-editorial text-base font-semibold">PlanTodo</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {isDesktop && (
+            <button
+              type="button"
+              onClick={handleTogglePin}
+              title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+              aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+              className="rounded-lg p-1.5 cursor-pointer"
+              style={{
+                backgroundColor: alwaysOnTop
+                  ? 'var(--accent-primary)'
+                  : 'var(--bg-surface-subtle)',
+                color: alwaysOnTop ? 'var(--accent-ink)' : 'var(--ink-secondary)',
+              }}
+            >
+              {alwaysOnTop ? (
+                <PinOff className="h-4 w-4" />
+              ) : (
+                <Pin className="h-4 w-4" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenShutdown}
