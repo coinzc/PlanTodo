@@ -31,7 +31,7 @@ export interface ToastItem {
 }
 
 export type MutationResult<T = void> =
-  | ({ ok: true } & (T extends void ? Record<string, never> : { data: T }))
+  | ([T] extends [void] ? { ok: true } : { ok: true; data: T })
   | { ok: false; reason: 'CORE_LIMIT_REACHED' | 'NOT_FOUND' | 'INVALID' };
 
 let activeRepository: PlanRepository = defaultPlanRepository;
