@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+:root {
+  /* 松烟宣纸 · Light Mode */
+  --bg-canvas: #f7f5f0;
+  --bg-surface: #fcfbf8;
+  --bg-surface-subtle: #f1eee7;
+  --bg-surface-hover: #eae6dc;
+
+  --ink-primary: #1f2421;
+  --ink-secondary: #49514d;
+  --ink-muted: #707874;
+
+  --border-hairline: #e4e0d6;
+  --border-strong: #cfc9bc;
+
+  --accent-primary: #2f5d50;
+  --accent-primary-hover: #254b40;
+  --accent-soft: #e6efec;
+  --accent-ink: #ffffff;
+
+  --signal-warn: #c06c2b;
+  --signal-warn-soft: #faf0e4;
+  --signal-danger: #b4433c;
+  --signal-danger-soft: #faeae8;
+  --signal-ok: #2f6f52;
+  --signal-ok-soft: #e6f2ec;
+
+  --shadow-paper: 0 1px 2px rgba(31, 36, 33, 0.04), 0 6px 20px rgba(31, 36, 33, 0.03);
+  --shadow-lift: 0 4px 12px rgba(31, 36, 33, 0.06), 0 16px 36px rgba(31, 36, 33, 0.05);
+
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.dark {
+  /* 夜灯书桌 · Dark Mode */
+  --bg-canvas: #161816;
+  --bg-surface: #1e211e;
+  --bg-surface-subtle: #252925;
+  --bg-surface-hover: #2d322d;
+
+  --ink-primary: #eceae4;
+  --ink-secondary: #c1c5be;
+  --ink-muted: #8b928b;
+
+  --border-hairline: #2d322d;
+  --border-strong: #3d443d;
+
+  --accent-primary: #6aa895;
+  --accent-primary-hover: #7ebaa7;
+  --accent-soft: rgba(106, 168, 149, 0.16);
+  --accent-ink: #121714;
+
+  --signal-warn: #dda15e;
+  --signal-warn-soft: rgba(221, 161, 94, 0.15);
+  --signal-danger: #d46a63;
+  --signal-danger-soft: rgba(212, 106, 99, 0.16);
+  --signal-ok: #6aa895;
+  --signal-ok-soft: rgba(106, 168, 149, 0.15);
+
+  --shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.2);
+  --shadow-lift: 0 6px 18px rgba(0, 0, 0, 0.35), 0 18px 40px rgba(0, 0, 0, 0.3);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100%;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.015em;
+}
+
+.font-numeric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-paper);
+}
+
+.paper-card-lift {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-lift);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
