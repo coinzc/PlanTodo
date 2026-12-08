@@ -38,19 +38,25 @@ flowchart LR
 - **引导式 30 秒收尾仪式**：盘点今日完成度与核心 3 件达成情况，对每条未完成项强制逐条表决（`移入明天` / `退回收集箱` / `果断放弃`），不自动无脑顺延；顺延任务会自动记录顺延次数并立刻计入明日预算。
 - **7 / 30 天复盘统计**：查看计划完成率趋势图、核心达成率、高频未完成原因分布，以及基于历史真实完成时长自动计算的**现实预算建议**（支持一键采纳）。
 
-### 4. 本地优先与视觉体验
-- **零注册、完全离线**：数据持久化于本机浏览器 `IndexedDB`（自动降级 `localStorage`），代码层抽离统一 `PlanRepository` 接口以便后续平滑接入云同步；内置 **JSON 完整备份导出与导入恢复**。
+### 4. 本地优先与桌面客户端体验
+- **Windows 桌面客户端（Electron）**：支持打包为 NSIS 安装版与单文件便携版 `.exe`，内置由 Google Flow 定制的多分辨率品牌图标。
+  - **系统托盘常驻**：点击右上角关闭最小化到托盘，鼠标悬停实时显示今日完成进度或专注倒计时，右键菜单可一键显隐、置顶或彻底退出。
+  - **全局快捷键**：按 `Ctrl+Alt+P` 在任意应用里随时一键唤起或隐藏 PlanTodo。
+  - **窗口置顶**：支持缩成窄幅侧边栏置顶在屏幕一侧，白天防遗忘。
+  - **稳定本地协议（`app://plantodo/`）**：采用自定义特权协议加载本地产物，即便移动便携版 `.exe` 路径，IndexedDB 数据也不会丢失。
+- **零注册、完全离线**：数据持久化于本机 `IndexedDB`（自动降级 `localStorage`），代码层抽离统一 `PlanRepository` 接口以便后续平滑接入云同步；内置 **JSON 完整备份导出与导入恢复**。
 - **松烟宣纸 / 夜灯书桌**：温润极简纸感浅色主题与低眩光深色主题，支持跟随系统切换与响应式移动端布局。
-- **节点提醒**：支持配置午间核对、下午冲刺与晚间收尾时间，并在授权后发送浏览器桌面通知。
+- **节点提醒**：支持配置午间核对、下午冲刺与晚间收尾时间，并在授权后发送系统桌面通知。
 
 ---
 
 ## 技术栈
 
 - **框架**：React 19 + TypeScript + Vite 6
+- **桌面端**：Electron 35 + electron-builder + rcedit
 - **样式**：Tailwind CSS v4 + 自定义 CSS Design Tokens
 - **状态管理**：Zustand 5
-- **图标**：Lucide React
+- **图标与资产**：Google Flow 定制原图 + sharp / png-to-ico 多分辨率切片 + Lucide React
 - **本地存储**：原生 IndexedDB（`localStorage` 降级）+ JSON 快照校验
 - **测试**：Vitest + Testing Library + jsdom
 
@@ -81,19 +87,30 @@ pnpm dev
 ### 常用命令
 
 ```bash
-pnpm dev        # 启动本地开发服务器
-pnpm test       # 运行 Vitest 单元测试（监听器模式）
-pnpm test -- --run  # 单次运行全部自动化测试
-pnpm typecheck  # 执行 TypeScript 类型检查
-pnpm build      # 类型检查并构建生产产物（输出至 dist/）
-pnpm preview    # 本地预览生产构建结果
+pnpm dev             # 启动 Web 开发服务器
+pnpm desktop:dev     # 并行启动 Vite 与 Electron 桌面端开发窗口
+pnpm desktop:build   # 构建并打包 Windows NSIS 安装包与便携版 .exe（输出至 release/）
+pnpm icons:gen       # 从 build/source-icon.jpg 重新切片生成多分辨率 .ico / 托盘图标
+pnpm test -- --run   # 单次运行全部自动化测试
+pnpm typecheck       # 执行 TypeScript 类型检查
+pnpm build           # 类型检查并构建前端生产产物（输出至 dist/）
 ```
+
+> **提示（国内网络加速打包）**：首次打包下载 Electron / NSIS 二进制时，可在 PowerShell 中先设置镜像环境变量：
+> ```powershell
+> $env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
+> $env:ELECTRON_BUILDER_BINARIES_MIRROR='https://npmmirror.com/mirrors/electron-builder-binaries/'
+> pnpm desktop:build
+> ```
 
 ---
 
 ## 项目结构
 
 ```text
+build/               # Google Flow 源图、多分辨率 icon.ico 与托盘图标
+electron/            # Electron 主进程（app:// 协议、托盘、快捷键）与 Preload 桥接
+scripts/             # 图标多尺寸切片与 Windows 可执行文件 rcedit 嵌入脚本
 src/
 ├── components/
 │   ├── layout/      # AppShell 侧边栏、移动端底栏与全局 Toast
