@@ -1,6 +1,7 @@
 appId: com.coinzc.plantodo
 productName: PlanTodo
 copyright: Copyright © 2026 coinzc
+afterPack: scripts/embed-exe-icon.mjs
 directories:
   buildResources: build
   output: release
@@ -9,9 +10,15 @@ files:
   - electron/**/*
   - build/icon.png
   - build/tray.png
+  - build/icon.ico
   - package.json
+asarUnpack:
+  - build/icon.png
+  - build/tray.png
+  - build/icon.ico
 win:
   icon: build/icon.ico
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch:

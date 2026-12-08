@@ -93,12 +93,19 @@ function saveWindowState() {
   }
 }
 
-function resolveAssetPath(filename) {
-  const candidates = [
-    path.join(rootDir, 'build', filename),
-    path.join(process.resourcesPath ?? '', filename),
-  ];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
+function loadNativeIcon(filename, fallbackFilename) {
+  const target = resolveAssetPath(filename);
+  const chosen = fs.existsSync(target)
+    ? target
+    : fallbackFilename
+      ? resolveAssetPath(fallbackFilename)
+      : target;
+  try {
+    const buf = fs.readFileSync(chosen);
+    return nativeImage.createFromBuffer(buf);
+  } catch {
+    return nativeImage.createFromPath(chosen);
+  }
 }
 
 function broadcastDesktopState() {
@@ -166,13 +173,18 @@ function rebuildTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+function resolveAssetPath(filename) {
+  const candidates = [
+    path.join(rootDir, 'build', filename),
+    path.join(rootDir.replace('app.asar', 'app.asar.unpacked'), 'build', filename),
+    path.join(process.resourcesPath ?? '', filename),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
+}
+
 function createTray() {
-  const trayIconPath = resolveAssetPath('tray.png');
-  const fallbackIconPath = resolveAssetPath('icon.png');
-  const iconImg = nativeImage.createFromPath(
-    fs.existsSync(trayIconPath) ? trayIconPath : fallbackIconPath
-  );
-  tray = new Tray(iconImg.resize({ width: 16, height: 16 }));
+  const iconImg = loadNativeIcon('tray.png', 'icon.png');
+  tray = new Tray(iconImg.isEmpty() ? iconImg : iconImg.resize({ width: 16, height: 16 }));
   tray.setToolTip(currentTrayTooltip);
   tray.on('click', () => toggleWindowVisibility());
   rebuildTrayMenu();
@@ -198,7 +210,7 @@ function createMainWindow() {
   const saved = loadWindowState();
   currentAlwaysOnTop = saved.alwaysOnTop;
 
-  const winIconPath = resolveAssetPath('icon.png');
+  const winIcon = loadNativeIcon('icon.png');
   mainWindow = new BrowserWindow({
     width: saved.width,
     height: saved.height,
@@ -210,7 +222,7 @@ function createMainWindow() {
     backgroundColor: '#F7F5F0',
     autoHideMenuBar: true,
     alwaysOnTop: currentAlwaysOnTop,
-    icon: fs.existsSync(winIconPath) ? winIconPath : undefined,
+    icon: winIcon.isEmpty() ? undefined : winIcon,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
