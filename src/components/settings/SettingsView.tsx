@@ -1,18 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  Bell,
-  Download,
-  Monitor,
-  Pin,
-  Power,
-  Sparkles,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
 import type { DesktopBridgeState } from '@/types/desktop';
 import type { ThemeMode } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
-import { formatMinutes, getLocalDateKey } from '@/utils/date';
+import { formatHM, getLocalDateKey } from '@/utils/date';
+import { PageHeader } from '@/components/shared/PageHeader';
+import { SectionHeader } from '@/components/shared/SectionHeader';
+
+const MIN_BUDGET = 120;
+const MAX_BUDGET = 600;
+const BUDGET_STEP = 30;
+
+function ToggleSwitch({
+  checked,
+  onChange,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  ariaLabel: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      onClick={onChange}
+      className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-0.5 transition-colors cursor-pointer ${
+        checked ? 'bg-accent' : 'bg-rule-strong'
+      }`}
+    >
+      <span
+        className={`h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+          checked ? 'translate-x-3.5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
+}
 
 export function SettingsView() {
   const settings = usePlanStore((s) => s.settings);
@@ -91,343 +117,248 @@ export function SettingsView() {
   };
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-          偏好设置与本地备份
-        </p>
-        <h1
-          className="font-editorial mt-1 text-2xl sm:text-3xl font-semibold"
-          style={{ color: 'var(--ink-primary)' }}
-        >
-          校准你的日常节奏
-        </h1>
-      </header>
+    <div>
+      <PageHeader title="设置" subtitle="节奏、提醒与本地数据" />
 
-      {/* Planning & Daytime Rhythm */}
-      <section className="paper-card rounded-2xl p-5 space-y-5">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
-          预算与白昼窗口
-        </h2>
+      {/* Section 1: Rhythm */}
+      <SectionHeader label="节奏" />
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium">每日默认专注时长预算</p>
-            <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-              规划新一天时的默认时间上限，超过会触发软预警
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <input
-              type="range"
-              min={120}
-              max={600}
-              step={30}
-              value={settings.defaultBudgetMinutes}
-              onChange={(e) =>
-                updateSettings({ defaultBudgetMinutes: Number(e.target.value) })
-              }
-              className="w-32 accent-[#2F5D50] cursor-pointer"
-            />
-            <span className="font-numeric w-12 text-right text-sm font-semibold">
-              {formatMinutes(settings.defaultBudgetMinutes)}
-            </span>
-          </div>
+      <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">每日默认预算</p>
+          <p className="text-xs text-ink-3">规划新一天时的默认专注时长上限</p>
         </div>
-
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
-          <div>
-            <p className="text-sm font-medium">白昼节拍尺活跃时段</p>
-            <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-              决定“今日时间已流逝 %”的起止点
-            </p>
-          </div>
-          <div className="font-numeric flex items-center gap-2 text-sm">
-            <select
-              aria-label="开始小时"
-              value={settings.dayStartHour}
-              onChange={(e) => {
-                const start = Number(e.target.value);
-                updateSettings({
-                  dayStartHour: start,
-                  dayEndHour: Math.max(start + 4, settings.dayEndHour),
-                });
-              }}
-              className="rounded-xl border px-3 py-1.5"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            >
-              {Array.from({ length: 12 }, (_, i) => i + 5).map((h) => (
-                <option key={h} value={h}>
-                  {String(h).padStart(2, '0')}:00
-                </option>
-              ))}
-            </select>
-            <span style={{ color: 'var(--ink-muted)' }}>至</span>
-            <select
-              aria-label="结束小时"
-              value={settings.dayEndHour}
-              onChange={(e) =>
-                updateSettings({ dayEndHour: Number(e.target.value) })
-              }
-              className="rounded-xl border px-3 py-1.5"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            >
-              {Array.from({ length: 10 }, (_, i) => i + 15).map((h) => (
-                <option key={h} value={h} disabled={h <= settings.dayStartHour}>
-                  {String(h).padStart(2, '0')}:00
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </section>
-
-      {/* Reminders & Theme */}
-      <section className="paper-card rounded-2xl p-5 space-y-5">
-        <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
-          节点提醒与外观
-        </h2>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium">浏览器桌面通知</p>
-            <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-              在午间核对、下午冲刺与晚间收尾节点发送系统提醒
-            </p>
-          </div>
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={handleToggleNotifications}
-            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: settings.notificationsEnabled
-                ? 'var(--accent-primary)'
-                : 'var(--bg-surface-subtle)',
-              color: settings.notificationsEnabled
-                ? 'var(--accent-ink)'
-                : 'var(--ink-secondary)',
-            }}
+            disabled={settings.defaultBudgetMinutes <= MIN_BUDGET}
+            onClick={() =>
+              updateSettings({
+                defaultBudgetMinutes: Math.max(
+                  MIN_BUDGET,
+                  settings.defaultBudgetMinutes - BUDGET_STEP
+                ),
+              })
+            }
+            aria-label="减少默认预算"
+            className="btn-icon disabled:opacity-35 disabled:cursor-not-allowed"
           >
-            <Bell className="h-3.5 w-3.5" />
-            {settings.notificationsEnabled ? '已开启通知' : '开启桌面通知'}
+            <Minus className="h-3.5 w-3.5" />
+          </button>
+          <span className="num w-11 text-center text-[13px] text-ink">
+            {formatHM(settings.defaultBudgetMinutes)}
+          </span>
+          <button
+            type="button"
+            disabled={settings.defaultBudgetMinutes >= MAX_BUDGET}
+            onClick={() =>
+              updateSettings({
+                defaultBudgetMinutes: Math.min(
+                  MAX_BUDGET,
+                  settings.defaultBudgetMinutes + BUDGET_STEP
+                ),
+              })
+            }
+            aria-label="增加默认预算"
+            className="btn-icon disabled:opacity-35 disabled:cursor-not-allowed"
+          >
+            <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
 
-        <div
-          className="grid gap-3 border-t pt-4 sm:grid-cols-3"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
-          <label className="text-xs">
-            <span style={{ color: 'var(--ink-muted)' }}>午间进度核对</span>
-            <input
-              type="time"
-              value={settings.checkinTimes[0] ?? '13:00'}
-              onChange={(e) => handleCheckinChange(0, e.target.value)}
-              className="font-numeric mt-1.5 block w-full rounded-xl border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            />
-          </label>
-          <label className="text-xs">
-            <span style={{ color: 'var(--ink-muted)' }}>下午冲刺提醒</span>
-            <input
-              type="time"
-              value={settings.checkinTimes[1] ?? '17:00'}
-              onChange={(e) => handleCheckinChange(1, e.target.value)}
-              className="font-numeric mt-1.5 block w-full rounded-xl border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            />
-          </label>
-          <label className="text-xs">
-            <span style={{ color: 'var(--ink-muted)' }}>晚间收尾提醒</span>
-            <input
-              type="time"
-              value={settings.shutdownReminderTime}
-              onChange={(e) =>
-                updateSettings({ shutdownReminderTime: e.target.value })
-              }
-              className="font-numeric mt-1.5 block w-full rounded-xl border px-3 py-2 text-sm"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            />
-          </label>
+      <div className="flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">白昼活跃时段</p>
+          <p className="text-xs text-ink-3">节拍尺计算时间流逝的起止点</p>
         </div>
-
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
-          style={{ borderColor: 'var(--border-hairline)' }}
-        >
-          <p className="text-sm font-medium">界面主题</p>
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                ['light', '松烟浅色'],
-                ['dark', '夜灯深色'],
-                ['system', '跟随系统'],
-              ] as Array<[ThemeMode, string]>
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => updateSettings({ theme: mode })}
-                className="rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer"
-                style={{
-                  backgroundColor:
-                    settings.theme === mode
-                      ? 'var(--accent-soft)'
-                      : 'var(--bg-surface-subtle)',
-                  borderColor:
-                    settings.theme === mode
-                      ? 'var(--accent-primary)'
-                      : 'var(--border-hairline)',
-                  color:
-                    settings.theme === mode
-                      ? 'var(--accent-primary)'
-                      : 'var(--ink-secondary)',
-                }}
-              >
-                {label}
-              </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="开始小时"
+            value={settings.dayStartHour}
+            onChange={(e) => {
+              const start = Number(e.target.value);
+              updateSettings({
+                dayStartHour: start,
+                dayEndHour: Math.max(start + 4, settings.dayEndHour),
+              });
+            }}
+            className="field num w-auto"
+          >
+            {Array.from({ length: 12 }, (_, i) => i + 5).map((h) => (
+              <option key={h} value={h}>
+                {String(h).padStart(2, '0')}:00
+              </option>
             ))}
-          </div>
+          </select>
+          <span className="text-xs text-ink-3">至</span>
+          <select
+            aria-label="结束小时"
+            value={settings.dayEndHour}
+            onChange={(e) =>
+              updateSettings({ dayEndHour: Number(e.target.value) })
+            }
+            className="field num w-auto"
+          >
+            {Array.from({ length: 10 }, (_, i) => i + 15).map((h) => (
+              <option key={h} value={h} disabled={h <= settings.dayStartHour}>
+                {String(h).padStart(2, '0')}:00
+              </option>
+            ))}
+          </select>
         </div>
-      </section>
+      </div>
 
-      {/* Desktop Client Controls (only visible in Electron) */}
+      {/* Section 2: Alerts & Appearance */}
+      <SectionHeader label="提醒与外观" />
+
+      <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">桌面通知</p>
+          <p className="text-xs text-ink-3">在核对与收尾节点发送系统提醒</p>
+        </div>
+        <ToggleSwitch
+          checked={settings.notificationsEnabled}
+          onChange={handleToggleNotifications}
+          ariaLabel="切换桌面通知"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">核对与收尾节点</p>
+          <p className="text-xs text-ink-3">午间 · 下午 · 晚间收尾</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="time"
+            aria-label="午间进度核对"
+            value={settings.checkinTimes[0] ?? '13:00'}
+            onChange={(e) => handleCheckinChange(0, e.target.value)}
+            className="field num w-auto"
+          />
+          <input
+            type="time"
+            aria-label="下午冲刺提醒"
+            value={settings.checkinTimes[1] ?? '17:00'}
+            onChange={(e) => handleCheckinChange(1, e.target.value)}
+            className="field num w-auto"
+          />
+          <input
+            type="time"
+            aria-label="晚间收尾提醒"
+            value={settings.shutdownReminderTime}
+            onChange={(e) =>
+              updateSettings({ shutdownReminderTime: e.target.value })
+            }
+            className="field num w-auto"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">界面主题</p>
+          <p className="text-xs text-ink-3">浅色、深色或跟随系统</p>
+        </div>
+        <div className="inline-flex rounded-md border border-rule p-0.5">
+          {(
+            [
+              ['light', '浅色'],
+              ['dark', '深色'],
+              ['system', '系统'],
+            ] as Array<[ThemeMode, string]>
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => updateSettings({ theme: mode })}
+              className={`h-7 px-3 text-xs rounded transition-colors cursor-pointer ${
+                settings.theme === mode
+                  ? 'bg-ink text-canvas'
+                  : 'text-ink-2 hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Section 3: Desktop Client (Electron only) */}
       {desktopState && (
-        <section className="paper-card rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Monitor className="h-4 w-4" style={{ color: 'var(--accent-primary)' }} />
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
-                桌面客户端状态
-              </h2>
+        <>
+          <SectionHeader label="桌面客户端" />
+
+          <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+            <div>
+              <p className="text-[14px] text-ink">全局快捷键</p>
+              <p className="text-xs text-ink-3">任意应用中一键唤起或隐藏</p>
             </div>
-            <span className="font-numeric text-xs" style={{ color: 'var(--ink-muted)' }}>
-              v{desktopState.version}
+            <span className="num text-[13px] text-ink">
+              {desktopState.shortcut}
             </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 text-xs">
-            <div
-              className="rounded-xl border p-3"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            >
-              <p style={{ color: 'var(--ink-muted)' }}>全局一键唤起 / 隐藏</p>
-              <p className="font-numeric mt-1 text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
-                {desktopState.shortcut}
-              </p>
+          <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+            <div>
+              <p className="text-[14px] text-ink">窗口置顶</p>
+              <p className="text-xs text-ink-3">常驻屏幕最前，关闭窗口最小化到托盘</p>
             </div>
-            <div
-              className="rounded-xl border p-3"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-              }}
-            >
-              <p style={{ color: 'var(--ink-muted)' }}>系统托盘常驻</p>
-              <p className="mt-1 text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                点击右上角关闭会最小化到托盘，悬停可看实时进度
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={async () => {
+            <ToggleSwitch
+              checked={desktopState.alwaysOnTop}
+              onChange={async () => {
                 const next = await window.planDesktop?.toggleAlwaysOnTop();
                 if (next) {
                   setDesktopState(next);
-                  pushToast(next.alwaysOnTop ? '已开启窗口置顶' : '已取消窗口置顶', 'info');
+                  pushToast(
+                    next.alwaysOnTop ? '已开启窗口置顶' : '已取消窗口置顶',
+                    'info'
+                  );
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
-              style={{
-                backgroundColor: desktopState.alwaysOnTop
-                  ? 'var(--accent-primary)'
-                  : 'var(--bg-surface-subtle)',
-                color: desktopState.alwaysOnTop
-                  ? 'var(--accent-ink)'
-                  : 'var(--ink-primary)',
-              }}
-            >
-              <Pin className="h-3.5 w-3.5" />
-              {desktopState.alwaysOnTop ? '已置顶（点击取消）' : '开启窗口置顶'}
-            </button>
+              ariaLabel="切换窗口置顶"
+            />
+          </div>
 
+          <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+            <div>
+              <p className="text-[14px] text-ink">退出客户端</p>
+              <p className="num text-xs text-ink-3">v{desktopState.version}</p>
+            </div>
             <button
               type="button"
               onClick={() => window.planDesktop?.quit()}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium cursor-pointer"
-              style={{
-                backgroundColor: 'var(--signal-danger-soft)',
-                color: 'var(--signal-danger)',
-              }}
+              className="btn btn-danger"
             >
-              <Power className="h-3.5 w-3.5" />
-              彻底退出客户端
+              彻底退出
             </button>
           </div>
-        </section>
+        </>
       )}
 
-      {/* Local-First Data Backup */}
-      <section className="paper-card rounded-2xl p-5 space-y-4">
-        <div>
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--ink-primary)' }}>
-            本地数据与离线备份
-          </h2>
-          <p className="mt-1 text-xs" style={{ color: 'var(--ink-muted)' }}>
-            所有任务与复盘记录均保存在本机浏览器的 IndexedDB 中，不会上传第三方服务器。
-          </p>
-        </div>
+      {/* Section 4: Local Data */}
+      <SectionHeader label="本地数据" />
 
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">备份与示例</p>
+          <p className="text-xs text-ink-3">数据仅保存在本机 IndexedDB</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
+            className="btn btn-primary"
           >
-            <Download className="h-3.5 w-3.5" />
-            导出 JSON 备份
+            导出 JSON
           </button>
-
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--ink-primary)',
-            }}
+            className="btn btn-ghost"
           >
-            <Upload className="h-3.5 w-3.5" />
-            从 JSON 恢复
+            恢复备份
           </button>
           <input
             ref={fileInputRef}
@@ -436,65 +367,55 @@ export function SettingsView() {
             onChange={handleImportFile}
             className="hidden"
           />
-
           <button
             type="button"
             onClick={() => {
               loadDemoData();
               pushToast('已载入示例计划与复盘数据', 'success');
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium cursor-pointer"
-            style={{
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--ink-secondary)',
-            }}
+            className="btn btn-ghost"
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            载入示例数据
+            载入示例
           </button>
+        </div>
+      </div>
 
-          {confirmClear ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={async () => {
-                  await clearAllData();
-                  setConfirmClear(false);
-                  pushToast('已清空所有本地数据', 'info');
-                }}
-                className="rounded-xl px-3.5 py-2 text-xs font-medium cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--signal-danger)',
-                  color: '#ffffff',
-                }}
-              >
-                确认清空
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClear(false)}
-                className="rounded-xl px-3 py-2 text-xs cursor-pointer"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                取消
-              </button>
-            </div>
-          ) : (
+      <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
+        <div>
+          <p className="text-[14px] text-ink">清空本地数据</p>
+          <p className="text-xs text-ink-3">删除所有任务与历史复盘记录</p>
+        </div>
+        {confirmClear ? (
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setConfirmClear(true)}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
-              style={{
-                backgroundColor: 'var(--signal-danger-soft)',
-                color: 'var(--signal-danger)',
+              onClick={async () => {
+                await clearAllData();
+                setConfirmClear(false);
+                pushToast('已清空所有本地数据', 'info');
               }}
+              className="btn btn-danger"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              清空数据
+              确认清空
             </button>
-          )}
-        </div>
-      </section>
+            <button
+              type="button"
+              onClick={() => setConfirmClear(false)}
+              className="btn btn-ghost"
+            >
+              取消
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmClear(true)}
+            className="btn btn-danger"
+          >
+            清空数据
+          </button>
+        )}
+      </div>
     </div>
   );
 }

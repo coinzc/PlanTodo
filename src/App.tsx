@@ -41,10 +41,8 @@ export function App() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <p className="font-editorial text-sm" style={{ color: 'var(--ink-muted)' }}>
-          正在读取本地计划...
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-canvas">
+        <p className="text-[13px] text-ink-3">正在读取本地计划...</p>
       </div>
     );
   }

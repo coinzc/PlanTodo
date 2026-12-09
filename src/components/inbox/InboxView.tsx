@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { CalendarClock, Clock, Plus, SunMedium, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { usePlanStore } from '@/store/usePlanStore';
 import {
-  formatMinutes,
+  formatHM,
   getLocalDateKey,
   getTomorrowDateKey,
 } from '@/utils/date';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 
 interface InboxViewProps {
@@ -29,8 +30,7 @@ export function InboxView({ now }: InboxViewProps) {
     (t) => t.bucket === 'inbox' && t.status === 'todo'
   );
 
-  const handleCapture = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCapture = () => {
     const trimmed = title.trim();
     if (!trimmed) return;
     addTask({
@@ -42,105 +42,69 @@ export function InboxView({ now }: InboxViewProps) {
   };
 
   return (
-    <div className="space-y-6">
-      <header>
-        <p className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-          脑内收集箱
-        </p>
-        <h1
-          className="font-editorial mt-1 text-2xl sm:text-3xl font-semibold"
-          style={{ color: 'var(--ink-primary)' }}
-        >
-          先把念头倒出来，不打断今天
-        </h1>
-        <p className="mt-1.5 text-sm" style={{ color: 'var(--ink-muted)' }}>
-          白天突然想起的事全部丢到这里，等晚上规划明天时再冷静决定要不要排进预算。
-        </p>
-      </header>
+    <div>
+      <PageHeader title="收集箱" subtitle="想到就记，规划明天时再挑。" />
 
-      {/* Zero-friction Capture Box */}
-      <form onSubmit={handleCapture} className="paper-card rounded-2xl p-4 space-y-3">
-        <div className="flex flex-col gap-2 sm:flex-row">
+      {/* Inline Capture Row */}
+      <div className="mt-4 border-b border-rule">
+        <div className="flex items-center gap-3 py-2.5">
+          <Plus className="h-4 w-4 shrink-0 text-ink-3" />
           <input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="脑子里闪过的待办、灵感或杂事，回车立刻存入..."
-            className="flex-1 rounded-xl border px-3.5 py-2.5 text-sm"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              borderColor: 'var(--border-hairline)',
-              color: 'var(--ink-primary)',
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleCapture();
+              } else if (e.key === 'Escape') {
+                setTitle('');
+              }
             }}
+            placeholder="记下闪过的念头或待办，回车存入..."
+            className="flex-1 bg-transparent outline-none text-[15px] text-ink placeholder:text-ink-3"
           />
-          <button
-            type="submit"
-            disabled={!title.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium transition-opacity cursor-pointer disabled:opacity-40"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            存入收集箱
-          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-            粗略耗时：
-          </span>
-          <DurationPicker value={minutes} onChange={setMinutes} compact />
-        </div>
-      </form>
+        {title.trim().length > 0 && (
+          <div className="flex flex-wrap items-center gap-4 pl-7 pb-2.5">
+            <DurationPicker value={minutes} onChange={setMinutes} />
+            <button
+              type="button"
+              onClick={handleCapture}
+              className="ml-auto text-xs text-ink-3 hover:text-ink cursor-pointer"
+            >
+              ↵ 添加
+            </button>
+          </div>
+        )}
+      </div>
 
-      {/* Inbox List */}
+      {/* Inbox Ledger Rows */}
       {inboxTasks.length === 0 ? (
-        <div className="paper-card rounded-2xl p-10 text-center">
-          <p className="font-editorial text-lg font-medium" style={{ color: 'var(--ink-primary)' }}>
-            收集箱一片清净
-          </p>
-          <p className="mt-1.5 text-xs" style={{ color: 'var(--ink-muted)' }}>
-            想到任何以后要做的事都可以随手丢进来，让大脑保持空杯状态。
-          </p>
-        </div>
+        <p className="py-6 text-center text-[13px] text-ink-3">收集箱是空的</p>
       ) : (
-        <div className="space-y-2.5">
+        <div>
           {inboxTasks.map((task) => (
             <div
               key={task.id}
-              className="paper-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5"
+              className="group flex items-baseline gap-3 py-3 border-b border-rule text-[15px]"
             >
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium" style={{ color: 'var(--ink-primary)' }}>
-                  {task.title}
-                </p>
-                <span
-                  className="font-numeric mt-1 inline-flex items-center gap-1 text-xs"
-                  style={{ color: 'var(--ink-muted)' }}
-                >
-                  <Clock className="h-3 w-3" />
-                  预估 {formatMinutes(task.estimatedMinutes)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
+              <span className="truncate text-ink">{task.title}</span>
+              <span
+                aria-hidden
+                className="flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
+              />
+              <div className="flex shrink-0 items-center gap-2 text-xs">
                 <button
                   type="button"
                   onClick={() => {
                     moveTaskToDate(task.id, todayKey, 'optional');
                     pushToast(`已将「${task.title}」排入今日备选`, 'info');
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--bg-surface-subtle)',
-                    borderColor: 'var(--border-hairline)',
-                    color: 'var(--ink-secondary)',
-                  }}
+                  className="text-ink-2 hover:text-ink cursor-pointer"
                 >
-                  <SunMedium className="h-3.5 w-3.5" />
-                  排进今天
+                  今天
                 </button>
                 <button
                   type="button"
@@ -148,25 +112,22 @@ export function InboxView({ now }: InboxViewProps) {
                     moveTaskToDate(task.id, tomorrowKey, 'optional');
                     pushToast(`已将「${task.title}」排入明日计划`, 'success');
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--accent-soft)',
-                    color: 'var(--accent-primary)',
-                  }}
+                  className="text-accent hover:underline cursor-pointer"
                 >
-                  <CalendarClock className="h-3.5 w-3.5" />
-                  排进明天
+                  明天
                 </button>
                 <button
                   type="button"
                   onClick={() => deleteTask(task.id)}
                   aria-label="删除收集箱任务"
-                  className="rounded-lg p-1.5 cursor-pointer"
-                  style={{ color: 'var(--ink-muted)' }}
+                  className="btn-icon hover:text-danger"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
+              <span className="num shrink-0 text-[13px] text-ink-3">
+                {formatHM(task.estimatedMinutes)}
+              </span>
             </div>
           ))}
         </div>

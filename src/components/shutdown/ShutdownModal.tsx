@@ -1,20 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  CalendarArrowUp,
-  CheckCircle2,
-  Inbox,
-  Sunset,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import {
   UNFINISHED_REASON_LABELS,
   type ShutdownDecision,
   type UnfinishedReason,
 } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
-import { formatFriendlyDate, formatMinutes } from '@/utils/date';
+import { formatFriendlyDate, formatHM } from '@/utils/date';
+import { Dialog } from '@/components/shared/Dialog';
 
 interface ShutdownModalProps {
   open: boolean;
@@ -28,6 +21,12 @@ const ALL_REASONS: UnfinishedReason[] = [
   'interrupted',
   'too_big',
   'priority_shift',
+];
+
+const DECISION_OPTIONS: Array<{ value: ShutdownDecision; label: string }> = [
+  { value: 'move_tomorrow', label: '明天' },
+  { value: 'to_inbox', label: '收集箱' },
+  { value: 'drop', label: '放弃' },
 ];
 
 export function ShutdownModal({
@@ -76,8 +75,6 @@ export function ShutdownModal({
     }
   }, [open, dateKey]);
 
-  if (!open) return null;
-
   const allDecided = unfinishedTasks.every((t) => Boolean(decisions[t.id]));
 
   const toggleReason = (reason: UnfinishedReason) => {
@@ -111,394 +108,226 @@ export function ShutdownModal({
     onFinishedGoTomorrow();
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto"
-      style={{
-        backgroundColor: 'rgba(18, 22, 19, 0.5)',
-        backdropFilter: 'blur(4px)',
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="shutdown-title"
-    >
-      <div className="paper-card-lift my-auto w-full max-w-2xl rounded-3xl p-6 sm:p-8 max-h-[90vh] overflow-y-auto">
-        {/* Top Bar */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
-              style={{
-                backgroundColor: 'var(--accent-soft)',
-                color: 'var(--accent-primary)',
-              }}
-            >
-              <Sunset className="h-3.5 w-3.5" />
-              晚间收尾 · 步骤 {step} / 2
-            </span>
-            <h2
-              id="shutdown-title"
-              className="font-editorial mt-2 text-2xl font-semibold"
-              style={{ color: 'var(--ink-primary)' }}
-            >
-              {formatFriendlyDate(dateKey)}
-            </h2>
-          </div>
+  const dateShort = dateKey.slice(5).replace('-', '.');
+  const weekday = formatFriendlyDate(dateKey).split(' · ')[1] ?? '';
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭收尾弹窗"
-            className="rounded-lg p-1.5 cursor-pointer"
-            style={{ color: 'var(--ink-muted)' }}
-          >
-            <X className="h-5 w-5" />
-          </button>
+  return (
+    <Dialog open={open} onClose={onClose} labelledBy="shutdown-title" width={560}>
+      {/* Top Bar */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="num text-xs text-ink-3">晚间收尾 · {step}/2</p>
+          <h2 id="shutdown-title" className="mt-1 flex items-baseline gap-2">
+            <span className="num text-[28px] font-light leading-none text-ink">
+              {dateShort}
+            </span>
+            <span className="text-[13px] text-ink-2">{weekday}</span>
+          </h2>
         </div>
 
-        {/* Step 1: Daily Recap */}
-        {step === 1 && (
-          <div className="mt-6 space-y-6">
-            <div className="grid grid-cols-3 gap-3">
-              <div
-                className="rounded-2xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-hairline)',
-                }}
-              >
-                <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-                  计划完成
-                </p>
-                <p
-                  className="font-numeric mt-1 text-2xl font-semibold"
-                  style={{ color: 'var(--ink-primary)' }}
-                >
-                  {completedTasks.length}
-                  <span className="text-sm font-normal" style={{ color: 'var(--ink-muted)' }}>
-                    /{dayTasks.length}
-                  </span>
-                </p>
-              </div>
-
-              <div
-                className="rounded-2xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-hairline)',
-                }}
-              >
-                <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-                  核心必做达成
-                </p>
-                <p
-                  className="font-numeric mt-1 text-2xl font-semibold"
-                  style={{ color: 'var(--accent-primary)' }}
-                >
-                  {coreCompleted.length}
-                  <span className="text-sm font-normal" style={{ color: 'var(--ink-muted)' }}>
-                    /{coreTasks.length}
-                  </span>
-                </p>
-              </div>
-
-              <div
-                className="rounded-2xl border p-4"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-hairline)',
-                }}
-              >
-                <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-                  完成时长 / 计划
-                </p>
-                <p
-                  className="font-numeric mt-1 text-lg sm:text-xl font-semibold"
-                  style={{ color: 'var(--ink-primary)' }}
-                >
-                  {formatMinutes(completedMinutes)}
-                  <span className="text-xs font-normal" style={{ color: 'var(--ink-muted)' }}>
-                    {' '}
-                    / {formatMinutes(plannedMinutes)}
-                  </span>
-                </p>
-              </div>
-            </div>
-
-            {completedTasks.length > 0 && (
-              <div>
-                <p
-                  className="mb-2 text-xs font-medium"
-                  style={{ color: 'var(--ink-muted)' }}
-                >
-                  今天已经完成的事
-                </p>
-                <ul className="space-y-1.5">
-                  {completedTasks.map((t) => (
-                    <li
-                      key={t.id}
-                      className="flex items-center gap-2 text-sm"
-                      style={{ color: 'var(--ink-secondary)' }}
-                    >
-                      <CheckCircle2
-                        className="h-4 w-4 shrink-0"
-                        style={{ color: 'var(--signal-ok)' }}
-                      />
-                      <span className="flex-1 truncate">{t.title}</span>
-                      <span className="font-numeric text-xs" style={{ color: 'var(--ink-muted)' }}>
-                        {formatMinutes(t.estimatedMinutes)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-2">
-              <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-                {unfinishedTasks.length > 0
-                  ? `还有 ${unfinishedTasks.length} 项未完成，下一步请逐条决定它们的去向。`
-                  : '今天所有计划均已完成，做得非常棒！'}
-              </p>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-medium cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                {unfinishedTasks.length > 0 ? '处理未完成项' : '写一句复盘'}
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Step 2: Deliberate Triage + Quick Reflection */}
-        {step === 2 && (
-          <div className="mt-6 space-y-6">
-            {unfinishedTasks.length > 0 ? (
-              <div>
-                <p className="text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-                  不自动顺延，主动为每条未完成任务做选择（必选）：
-                </p>
-                <div className="mt-3 space-y-2.5">
-                  {unfinishedTasks.map((task) => {
-                    const selected = decisions[task.id];
-                    return (
-                      <div
-                        key={task.id}
-                        className="rounded-2xl border p-3.5"
-                        style={{
-                          backgroundColor: 'var(--bg-surface-subtle)',
-                          borderColor: selected
-                            ? 'var(--accent-primary)'
-                            : 'var(--border-hairline)',
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="text-sm font-medium"
-                            style={{ color: 'var(--ink-primary)' }}
-                          >
-                            {task.title}
-                          </span>
-                          <div className="flex shrink-0 items-center gap-1.5 text-xs">
-                            <span className="font-numeric" style={{ color: 'var(--ink-muted)' }}>
-                              {formatMinutes(task.estimatedMinutes)}
-                            </span>
-                            {task.postponedCount > 0 && (
-                              <span
-                                className="rounded px-1.5 py-0.5 text-[11px]"
-                                style={{
-                                  backgroundColor: 'var(--signal-warn-soft)',
-                                  color: 'var(--signal-warn)',
-                                }}
-                              >
-                                已顺延 {task.postponedCount} 次
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSetDecision(task.id, 'move_tomorrow')}
-                            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-                            style={{
-                              backgroundColor:
-                                selected === 'move_tomorrow'
-                                  ? 'var(--accent-primary)'
-                                  : 'var(--bg-surface)',
-                              borderColor:
-                                selected === 'move_tomorrow'
-                                  ? 'var(--accent-primary)'
-                                  : 'var(--border-hairline)',
-                              color:
-                                selected === 'move_tomorrow'
-                                  ? 'var(--accent-ink)'
-                                  : 'var(--ink-secondary)',
-                            }}
-                          >
-                            <CalendarArrowUp className="h-3.5 w-3.5" />
-                            移入明天
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleSetDecision(task.id, 'to_inbox')}
-                            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-                            style={{
-                              backgroundColor:
-                                selected === 'to_inbox'
-                                  ? 'var(--accent-soft)'
-                                  : 'var(--bg-surface)',
-                              borderColor:
-                                selected === 'to_inbox'
-                                  ? 'var(--accent-primary)'
-                                  : 'var(--border-hairline)',
-                              color:
-                                selected === 'to_inbox'
-                                  ? 'var(--accent-primary)'
-                                  : 'var(--ink-secondary)',
-                            }}
-                          >
-                            <Inbox className="h-3.5 w-3.5" />
-                            退回收集箱
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleSetDecision(task.id, 'drop')}
-                            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
-                            style={{
-                              backgroundColor:
-                                selected === 'drop'
-                                  ? 'var(--signal-danger-soft)'
-                                  : 'var(--bg-surface)',
-                              borderColor:
-                                selected === 'drop'
-                                  ? 'var(--signal-danger)'
-                                  : 'var(--border-hairline)',
-                              color:
-                                selected === 'drop'
-                                  ? 'var(--signal-danger)'
-                                  : 'var(--ink-muted)',
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            果断放弃
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div
-                className="rounded-2xl p-4 text-sm"
-                style={{
-                  backgroundColor: 'var(--signal-ok-soft)',
-                  color: 'var(--signal-ok)',
-                }}
-              >
-                没有未完成遗留项，今天彻底清零！
-              </div>
-            )}
-
-            {/* Quick Unfinished Reason Tags */}
-            {unfinishedTasks.length > 0 && (
-              <div>
-                <p className="text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-                  今天没全做完的主要原因？（可选，用于帮你越估越准）
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {ALL_REASONS.map((reason) => {
-                    const active = reasons.includes(reason);
-                    return (
-                      <button
-                        key={reason}
-                        type="button"
-                        onClick={() => toggleReason(reason)}
-                        className="rounded-full border px-3 py-1.5 text-xs transition-colors cursor-pointer"
-                        style={{
-                          backgroundColor: active
-                            ? 'var(--accent-soft)'
-                            : 'var(--bg-surface)',
-                          borderColor: active
-                            ? 'var(--accent-primary)'
-                            : 'var(--border-hairline)',
-                          color: active
-                            ? 'var(--accent-primary)'
-                            : 'var(--ink-secondary)',
-                        }}
-                      >
-                        {UNFINISHED_REASON_LABELS[reason]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 1-Line Reflection Note */}
-            <div>
-              <label
-                htmlFor="shutdown-note"
-                className="block text-xs font-medium"
-                style={{ color: 'var(--ink-secondary)' }}
-              >
-                一句话总结（可选）
-              </label>
-              <input
-                id="shutdown-note"
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="例如：下午临时开了会，明天留出 1 小时缓冲。"
-                className="mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  borderColor: 'var(--border-hairline)',
-                  color: 'var(--ink-primary)',
-                }}
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="rounded-xl px-4 py-2 text-xs font-medium cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--bg-surface-subtle)',
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                返回上一步
-              </button>
-
-              <button
-                type="button"
-                disabled={!allDecided}
-                onClick={handleSubmit}
-                className="inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-medium transition-opacity cursor-pointer disabled:opacity-40"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                保存收尾并规划明天
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭收尾弹窗"
+          className="btn-icon"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
-    </div>
+
+      {/* Step 1: Daily Recap */}
+      {step === 1 && (
+        <div>
+          <div className="grid grid-cols-3 divide-x divide-rule border-y border-rule py-4 mt-5">
+            <div className="pr-4">
+              <p className="text-xs text-ink-3">完成</p>
+              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+                {completedTasks.length}
+                <span className="text-[13px] text-ink-3">/{dayTasks.length}</span>
+              </p>
+            </div>
+            <div className="px-4">
+              <p className="text-xs text-ink-3">核心</p>
+              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+                {coreCompleted.length}
+                <span className="text-[13px] text-ink-3">/{coreTasks.length}</span>
+              </p>
+            </div>
+            <div className="pl-4">
+              <p className="text-xs text-ink-3">时长</p>
+              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+                {formatHM(completedMinutes)}
+                <span className="text-[13px] text-ink-3">
+                  /{formatHM(plannedMinutes)}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          {completedTasks.length > 0 && (
+            <div className="mt-5">
+              <p className="mb-2 text-xs text-ink-3">已完成</p>
+              <ul>
+                {completedTasks.map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center gap-2.5 py-2 border-b border-rule text-[14px]"
+                  >
+                    <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span className="flex-1 truncate text-ink-2">{t.title}</span>
+                    <span className="num text-xs text-ink-3 shrink-0">
+                      {formatHM(t.estimatedMinutes)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <p className="text-xs text-ink-3">
+              {unfinishedTasks.length > 0
+                ? `还有 ${unfinishedTasks.length} 项未完成，下一步请逐条表决去向。`
+                : '今天所有条目都已完成。'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="btn btn-primary shrink-0"
+            >
+              {unfinishedTasks.length > 0 ? '处理未完成 →' : '写一句复盘 →'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Deliberate Triage + Quick Reflection */}
+      {step === 2 && (
+        <div className="mt-5 space-y-5">
+          {unfinishedTasks.length > 0 ? (
+            <div>
+              <p className="text-xs text-ink-3 mb-1">
+                为每条未完成项选择去向（不自动顺延）：
+              </p>
+              <div className="border-t border-rule">
+                {unfinishedTasks.map((task) => {
+                  const selected = decisions[task.id];
+                  return (
+                    <div
+                      key={task.id}
+                      className="py-3 border-b border-rule"
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="text-[14px] text-ink truncate">
+                          {task.title}
+                        </span>
+                        <span className="num text-xs text-ink-3 shrink-0">
+                          {formatHM(task.estimatedMinutes)}
+                          {task.postponedCount > 0 && ` · 顺延 ${task.postponedCount} 次`}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 inline-flex rounded-md border border-rule p-0.5">
+                        {DECISION_OPTIONS.map((opt) => {
+                          const active = selected === opt.value;
+                          const activeClass =
+                            opt.value === 'drop'
+                              ? 'bg-danger text-white'
+                              : 'bg-ink text-canvas';
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => handleSetDecision(task.id, opt.value)}
+                              className={`h-7 px-3 text-xs rounded transition-colors cursor-pointer ${
+                                active
+                                  ? activeClass
+                                  : 'text-ink-2 hover:text-ink'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="py-3 border-y border-rule text-[13px] text-accent">
+              没有未完成遗留项，今天已全部清零。
+            </p>
+          )}
+
+          {unfinishedTasks.length > 0 && (
+            <div>
+              <p className="text-xs text-ink-3 mb-2">未完成原因（可选）</p>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {ALL_REASONS.map((reason) => {
+                  const active = reasons.includes(reason);
+                  return (
+                    <button
+                      key={reason}
+                      type="button"
+                      onClick={() => toggleReason(reason)}
+                      className="inline-flex items-center gap-2 text-[13px] text-ink-2 hover:text-ink cursor-pointer"
+                    >
+                      <span
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border transition-colors ${
+                          active
+                            ? 'bg-accent border-accent text-on-accent'
+                            : 'border-rule-strong bg-transparent'
+                        }`}
+                      >
+                        {active && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                      </span>
+                      <span>{UNFINISHED_REASON_LABELS[reason]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="shutdown-note"
+              className="block text-xs text-ink-3 mb-1.5"
+            >
+              一句话复盘（可选）
+            </label>
+            <input
+              id="shutdown-note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="例如：下午临时开了会，明天留出 1 小时缓冲。"
+              className="field"
+            />
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="btn btn-ghost"
+            >
+              上一步
+            </button>
+
+            <button
+              type="button"
+              disabled={!allDecided}
+              onClick={handleSubmit}
+              className="btn btn-primary"
+            >
+              保存并规划明天 →
+            </button>
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }
