@@ -1,7 +1,7 @@
 {
   "name": "plantodo",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "coinzc",
   "description": "PlanTodo · 日计 — 现实预算 · 白昼节拍 · 晚间收尾",
   "type": "module",
