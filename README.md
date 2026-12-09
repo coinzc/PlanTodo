@@ -103,6 +103,15 @@ pnpm build           # 类型检查并构建前端生产产物（输出至 dist/
 > pnpm desktop:build
 > ```
 
+### 自动发布 Windows Release（GitHub Actions）
+
+项目已内置 [.github/workflows/release.yml](.github/workflows/release.yml)。每次更新 `package.json` 版本号并推送 `v*` 标签时，GitHub Actions 会自动在 Windows 云端环境执行类型检查、单元测试、Electron 打包，并将 NSIS 安装包与便携版 `.exe` 自动附加发布到 GitHub Releases：
+
+```bash
+git tag -a v0.2.1 -m "PlanTodo v0.2.1"
+git push origin main --follow-tags
+```
+
 ---
 
 ## 项目结构
