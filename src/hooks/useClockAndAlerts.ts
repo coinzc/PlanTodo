@@ -48,7 +48,7 @@ export function useClockAndAlerts(): Date {
       root.classList.toggle('dark', isDark);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', isDark ? '#161816' : '#F7F5F0');
+        themeMeta.setAttribute('content', isDark ? '#121614' : '#FFFFFF');
       }
     };
     applyTheme();

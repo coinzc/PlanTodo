@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   calculateDayElapsedPercent,
+  formatHM,
   formatMinutes,
   formatSecondsClock,
   getCheckpointPercent,
@@ -37,5 +38,14 @@ describe('date utilities', () => {
     expect(formatMinutes(90)).toBe('1h 30m');
     expect(formatSecondsClock(125)).toBe('02:05');
     expect(formatSecondsClock(3661)).toBe('01:01:01');
+  });
+
+  it('formats ledger h:mm durations accurately', () => {
+    expect(formatHM(45)).toBe('0:45');
+    expect(formatHM(90)).toBe('1:30');
+    expect(formatHM(120)).toBe('2:00');
+    expect(formatHM(0)).toBe('0:00');
+    expect(formatHM(-15)).toBe('0:00');
+    expect(formatHM(59.6)).toBe('1:00');
   });
 });

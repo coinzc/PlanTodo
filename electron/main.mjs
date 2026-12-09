@@ -219,7 +219,7 @@ function createMainWindow() {
     minWidth: 400,
     minHeight: 640,
     title: 'PlanTodo · 日计',
-    backgroundColor: '#F7F5F0',
+    backgroundColor: '#FFFFFF',
     autoHideMenuBar: true,
     alwaysOnTop: currentAlwaysOnTop,
     icon: winIcon.isEmpty() ? undefined : winIcon,

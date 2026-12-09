@@ -64,6 +64,13 @@ export function formatMinutes(minutes: number): string {
   return `${h}h ${m}m`;
 }
 
+export function formatHM(minutes: number): string {
+  const rounded = Math.max(0, Math.round(minutes));
+  const h = Math.floor(rounded / 60);
+  const mm = String(rounded % 60).padStart(2, '0');
+  return `${h}:${mm}`;
+}
+
 export function formatSecondsClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safe / 3600);
