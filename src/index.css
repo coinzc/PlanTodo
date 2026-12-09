@@ -47,7 +47,8 @@
   --color-danger: var(--c-danger);
   --color-danger-tint: var(--c-danger-tint);
   --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-num: "Plus Jakarta Sans Variable", "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: var(--font-num);
 }
 
 @layer base {
@@ -80,8 +81,9 @@
 
 @layer components {
   .num {
-    font-family: var(--font-mono);
+    font-family: var(--font-num);
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
   }
 
   .btn {
