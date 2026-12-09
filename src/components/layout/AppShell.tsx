@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  AlertCircle,
   BarChart3,
   CalendarClock,
+  Check,
   Inbox,
+  Info,
   Moon,
   Pin,
   PinOff,
@@ -13,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import type { NavTab } from '@/types/domain';
-import { usePlanStore } from '@/store/usePlanStore';
+import { usePlanStore, type ToastTone } from '@/store/usePlanStore';
 
 interface AppShellProps {
   activeTab: NavTab;
@@ -38,6 +41,12 @@ const NAV_ITEMS: Array<{
   { id: 'review', label: '复盘统计', icon: BarChart3 },
   { id: 'settings', label: '设置', icon: Settings },
 ];
+
+function ToastIcon({ tone }: { tone: ToastTone }) {
+  if (tone === 'success') return <Check className="h-3.5 w-3.5 shrink-0" />;
+  if (tone === 'warn') return <AlertCircle className="h-3.5 w-3.5 shrink-0" />;
+  return <Info className="h-3.5 w-3.5 shrink-0" />;
+}
 
 export function AppShell({
   activeTab,
@@ -82,76 +91,23 @@ export function AppShell({
   };
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row">
-      {/* Desktop Sidebar */}
-      <aside
-        className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r px-4 py-6"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-hairline)',
-        }}
-      >
+    <div className="min-h-screen flex flex-col md:flex-row bg-canvas text-ink">
+      {/* Desktop Narrow Sidebar (200px) */}
+      <aside className="hidden md:flex md:w-[200px] md:fixed md:inset-y-0 bg-sunken border-r border-rule flex-col px-3 py-5">
         {/* Brand */}
-        <div className="flex items-center justify-between px-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <img
-                src="./icon.png"
-                alt="PlanTodo"
-                className="h-7 w-7 rounded-lg object-cover"
-              />
-              <span
-                className="font-editorial text-lg font-semibold"
-                style={{ color: 'var(--ink-primary)' }}
-              >
-                PlanTodo
-              </span>
-            </div>
-            <p className="mt-1 text-xs" style={{ color: 'var(--ink-muted)' }}>
-              现实预算 · 白昼节拍 · 晚间收尾
-            </p>
-          </div>
-          <div className="flex items-center gap-1">
-            {isDesktop && (
-              <button
-                type="button"
-                onClick={handleTogglePin}
-                title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
-                aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
-                className="rounded-lg p-2 transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: alwaysOnTop
-                    ? 'var(--accent-primary)'
-                    : 'var(--bg-surface-subtle)',
-                  color: alwaysOnTop
-                    ? 'var(--accent-ink)'
-                    : 'var(--ink-secondary)',
-                }}
-              >
-                {alwaysOnTop ? (
-                  <PinOff className="h-4 w-4" />
-                ) : (
-                  <Pin className="h-4 w-4" />
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="切换浅色或深色主题"
-              className="rounded-lg p-2 transition-colors cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
+        <div className="flex items-center gap-2 px-2 mb-6">
+          <img
+            src="./icon.png"
+            alt="PlanTodo"
+            className="h-[22px] w-[22px] rounded-[5px] object-cover"
+          />
+          <span className="text-[14px] font-semibold text-ink tracking-tight">
+            PlanTodo
+          </span>
         </div>
 
         {/* Navigation */}
-        <nav className="mt-8 flex-1 space-y-1" aria-label="主导航">
+        <nav className="space-y-0.5" aria-label="主导航">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -161,90 +117,90 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer"
-                style={{
-                  backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
-                  color: active ? 'var(--accent-primary)' : 'var(--ink-secondary)',
-                }}
+                className={`w-full h-9 px-2 rounded-md flex items-center gap-2.5 text-[13px] transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-canvas text-ink font-semibold'
+                    : 'text-ink-2 hover:text-ink'
+                }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
                 {badge !== null && (
-                  <span
-                    className="font-numeric rounded-full px-2 py-0.5 text-[11px]"
-                    style={{
-                      backgroundColor: active
-                        ? 'var(--accent-primary)'
-                        : 'var(--bg-surface-subtle)',
-                      color: active ? 'var(--accent-ink)' : 'var(--ink-muted)',
-                    }}
-                  >
-                    {badge}
-                  </span>
+                  <span className="num ml-auto text-xs text-ink-3">{badge}</span>
                 )}
               </button>
             );
           })}
         </nav>
 
-        {/* Evening Shutdown Ritual CTA */}
-        <div
-          className="mt-4 rounded-2xl border p-3.5"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            borderColor: 'var(--border-hairline)',
-          }}
-        >
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
-            结束今天前花 30 秒核对未完成项，并把明天装进现实预算里。
-          </p>
+        {/* Bottom Actions */}
+        <div className="mt-auto">
           <button
             type="button"
             onClick={onOpenShutdown}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium transition-opacity cursor-pointer hover:opacity-92"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
+            className="w-full h-9 px-2 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-canvas/70 transition-colors cursor-pointer"
           >
-            <Sunset className="h-3.5 w-3.5" />
-            晚间收尾 & 规划明天
+            <Sunset className="h-4 w-4 shrink-0" />
+            <span>晚间收尾</span>
           </button>
+
+          <div className="flex items-center gap-1 px-1 pt-3 mt-3 border-t border-rule">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? '切换浅色模式' : '切换深色模式'}
+              aria-label="切换浅色或深色主题"
+              className="btn-icon"
+            >
+              {isDark ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={handleTogglePin}
+                title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                className={`btn-icon ${
+                  alwaysOnTop ? 'text-accent bg-accent-tint' : ''
+                }`}
+              >
+                {alwaysOnTop ? (
+                  <PinOff className="h-4 w-4" />
+                ) : (
+                  <Pin className="h-4 w-4" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
       {/* Mobile Top Header */}
-      <header
-        className="sticky top-0 z-30 flex items-center justify-between border-b px-4 py-3 md:hidden"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-hairline)',
-        }}
-      >
+      <header className="sticky top-0 z-30 flex items-center justify-between bg-canvas border-b border-rule h-12 px-4 md:hidden">
         <div className="flex items-center gap-2">
           <img
             src="./icon.png"
             alt="PlanTodo"
-            className="h-6 w-6 rounded-md object-cover"
+            className="h-5 w-5 rounded-[4px] object-cover"
           />
-          <span className="font-editorial text-base font-semibold">PlanTodo</span>
+          <span className="text-[14px] font-semibold text-ink">PlanTodo</span>
         </div>
-        <div className="flex items-center gap-1.5">
+
+        <div className="flex items-center gap-1">
           {isDesktop && (
             <button
               type="button"
               onClick={handleTogglePin}
               title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
               aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
-              className="rounded-lg p-1.5 cursor-pointer"
-              style={{
-                backgroundColor: alwaysOnTop
-                  ? 'var(--accent-primary)'
-                  : 'var(--bg-surface-subtle)',
-                color: alwaysOnTop ? 'var(--accent-ink)' : 'var(--ink-secondary)',
-              }}
+              className={`btn-icon ${
+                alwaysOnTop ? 'text-accent bg-accent-tint' : ''
+              }`}
             >
               {alwaysOnTop ? (
                 <PinOff className="h-4 w-4" />
@@ -255,43 +211,38 @@ export function AppShell({
           )}
           <button
             type="button"
-            onClick={onOpenShutdown}
-            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
+            onClick={toggleTheme}
+            aria-label="切换浅色或深色主题"
+            className="btn-icon"
           >
-            <Sunset className="h-3.5 w-3.5" />
-            晚间收尾
+            {isDark ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
           </button>
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label="切换浅色或深色主题"
-            className="rounded-lg p-1.5 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--bg-surface-subtle)',
-              color: 'var(--ink-secondary)',
-            }}
+            onClick={onOpenShutdown}
+            title="晚间收尾"
+            aria-label="晚间收尾"
+            className="btn-icon text-ink-2"
           >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            <Sunset className="h-4 w-4" />
           </button>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="flex-1 md:pl-64 pb-24 md:pb-12">
-        <div className="mx-auto max-w-4xl px-4 py-6 sm:px-8 sm:py-9">{children}</div>
+      {/* Main Content Area (Single Column Centered 720px) */}
+      <main className="flex-1 md:pl-[200px] pb-24 md:pb-12">
+        <div className="mx-auto max-w-[720px] px-5 py-8 md:px-10 md:py-12">
+          {children}
+        </div>
       </main>
 
       {/* Mobile Bottom Nav */}
       <nav
-        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t py-2 md:hidden"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-hairline)',
-        }}
+        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around bg-canvas border-t border-rule py-1.5 md:hidden"
         aria-label="移动端导航"
       >
         {NAV_ITEMS.map((item) => {
@@ -302,10 +253,9 @@ export function AppShell({
               key={item.id}
               type="button"
               onClick={() => onChangeTab(item.id)}
-              className="flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium cursor-pointer"
-              style={{
-                color: active ? 'var(--accent-primary)' : 'var(--ink-muted)',
-              }}
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                active ? 'text-accent' : 'text-ink-3'
+              }`}
             >
               <Icon className="h-4 w-4" />
               <span>{item.label.slice(0, 2)}</span>
@@ -314,37 +264,26 @@ export function AppShell({
         })}
       </nav>
 
-      {/* Toast Notifications */}
+      {/* Minimal Bottom-Centered Toast Stack */}
       {toasts.length > 0 && (
         <div
-          className="fixed right-4 bottom-20 md:bottom-6 z-50 flex flex-col gap-2 max-w-sm"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 max-w-[90vw]"
           aria-live="polite"
         >
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="paper-card-lift flex items-start gap-2.5 rounded-xl px-4 py-3 text-xs leading-relaxed"
-              style={{
-                borderLeft: `3px solid ${
-                  toast.tone === 'warn'
-                    ? 'var(--signal-warn)'
-                    : toast.tone === 'success'
-                      ? 'var(--signal-ok)'
-                      : 'var(--accent-primary)'
-                }`,
-              }}
+              className="flex items-center gap-2 rounded-md bg-ink text-canvas px-3.5 py-2 text-[13px] shadow-lg"
             >
-              <span className="flex-1" style={{ color: 'var(--ink-primary)' }}>
-                {toast.message}
-              </span>
+              <ToastIcon tone={toast.tone} />
+              <span>{toast.message}</span>
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label="关闭提示"
-                className="shrink-0 cursor-pointer"
-                style={{ color: 'var(--ink-muted)' }}
+                className="ml-1 opacity-70 hover:opacity-100 cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3 w-3" />
               </button>
             </div>
           ))}
