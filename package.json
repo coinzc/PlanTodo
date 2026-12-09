@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "icons:gen": "node scripts/generate-icons.mjs",
     "desktop:dev": "concurrently -k -n vite,electron \"vite --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && electron . --dev\"",
-    "desktop:build": "pnpm run build && electron-builder --win --config electron-builder.yml"
+    "desktop:build": "pnpm run build && electron-builder --win --config electron-builder.yml --publish never"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
