@@ -13,7 +13,7 @@ import { formatFriendlyDate, formatMinutes, getLocalDateKey } from '@/utils/date
 import { getDayBudgetSummary } from '@/utils/metrics';
 import { DayPacingBar } from '@/components/today/DayPacingBar';
 import { FocusNowCard } from '@/components/today/FocusNowCard';
-import { TaskCard } from '@/components/shared/TaskCard';
+import { TaskRow } from '@/components/shared/TaskRow';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 import { CoreSwapModal } from '@/components/shared/CoreSwapModal';
 
@@ -363,7 +363,7 @@ export function TodayView({
           </div>
           <div className="space-y-2.5">
             {coreTasks.map((task) => (
-              <TaskCard
+              <TaskRow
                 key={task.id}
                 task={task}
                 isFocused={activeTask?.id === task.id}
@@ -400,7 +400,7 @@ export function TodayView({
           </div>
           <div className="space-y-2.5">
             {optionalTasks.map((task) => (
-              <TaskCard
+              <TaskRow
                 key={task.id}
                 task={task}
                 isFocused={activeTask?.id === task.id}

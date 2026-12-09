@@ -9,7 +9,7 @@ import {
 } from '@/utils/date';
 import { getDayBudgetSummary } from '@/utils/metrics';
 import { BudgetRuler } from '@/components/tomorrow/BudgetRuler';
-import { TaskCard } from '@/components/shared/TaskCard';
+import { TaskRow } from '@/components/shared/TaskRow';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 import { CoreSwapModal } from '@/components/shared/CoreSwapModal';
 
@@ -246,7 +246,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
               </div>
             ) : (
               coreTasks.map((task) => (
-                <TaskCard
+                <TaskRow
                   key={task.id}
                   task={task}
                   onToggleDone={toggleTaskDone}
@@ -285,7 +285,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
               </p>
             ) : (
               optionalTasks.map((task) => (
-                <TaskCard
+                <TaskRow
                   key={task.id}
                   task={task}
                   onToggleDone={toggleTaskDone}

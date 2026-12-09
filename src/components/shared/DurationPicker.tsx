@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DURATION_PRESETS } from '@/types/domain';
-import { formatMinutes } from '@/utils/date';
+import { formatHM } from '@/utils/date';
 
 interface DurationPickerProps {
   value: number;
@@ -11,7 +11,6 @@ interface DurationPickerProps {
 export function DurationPicker({
   value,
   onChange,
-  compact = false,
 }: DurationPickerProps) {
   const [editingCustom, setEditingCustom] = useState(false);
   const [customText, setCustomText] = useState(String(value));
@@ -27,7 +26,7 @@ export function DurationPicker({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1">
       {DURATION_PRESETS.map((preset) => {
         const active = value === preset && !editingCustom;
         return (
@@ -38,28 +37,19 @@ export function DurationPicker({
               setEditingCustom(false);
               onChange(preset);
             }}
-            className={`font-numeric rounded-full border transition-colors cursor-pointer ${
-              compact ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs'
+            className={`num h-6 px-2 rounded text-xs transition-colors cursor-pointer ${
+              active
+                ? 'bg-ink text-canvas'
+                : 'text-ink-2 hover:bg-sunken'
             }`}
-            style={{
-              backgroundColor: active ? 'var(--accent-primary)' : 'var(--bg-surface-subtle)',
-              borderColor: active ? 'var(--accent-primary)' : 'var(--border-hairline)',
-              color: active ? 'var(--accent-ink)' : 'var(--ink-secondary)',
-            }}
           >
-            {formatMinutes(preset)}
+            {formatHM(preset)}
           </button>
         );
       })}
 
       {editingCustom ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            commitCustom();
-          }}
-          className="inline-flex items-center gap-1"
-        >
+        <span className="inline-flex items-center gap-1">
           <input
             type="number"
             min={5}
@@ -69,18 +59,20 @@ export function DurationPicker({
             value={customText}
             onChange={(e) => setCustomText(e.target.value)}
             onBlur={commitCustom}
-            aria-label="自定义分钟数"
-            className="font-numeric w-16 rounded-full border px-2 py-0.5 text-xs"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--accent-primary)',
-              color: 'var(--ink-primary)',
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitCustom();
+              }
+              if (e.key === 'Escape') {
+                setEditingCustom(false);
+              }
             }}
+            aria-label="自定义分钟数"
+            className="num w-14 h-6 rounded bg-sunken px-1.5 text-xs text-ink outline-none focus:ring-1 focus:ring-accent"
           />
-          <span className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-            分
-          </span>
-        </form>
+          <span className="text-xs text-ink-3">分</span>
+        </span>
       ) : (
         <button
           type="button"
@@ -88,16 +80,13 @@ export function DurationPicker({
             setCustomText(String(value));
             setEditingCustom(true);
           }}
-          className={`font-numeric rounded-full border transition-colors cursor-pointer ${
-            compact ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs'
+          className={`num h-6 px-2 rounded text-xs transition-colors cursor-pointer ${
+            !isPreset
+              ? 'bg-ink text-canvas'
+              : 'text-ink-2 hover:bg-sunken'
           }`}
-          style={{
-            backgroundColor: !isPreset ? 'var(--accent-soft)' : 'transparent',
-            borderColor: !isPreset ? 'var(--accent-primary)' : 'var(--border-hairline)',
-            color: !isPreset ? 'var(--accent-primary)' : 'var(--ink-muted)',
-          }}
         >
-          {!isPreset ? formatMinutes(value) : '自定义'}
+          {!isPreset ? formatHM(value) : '自定义'}
         </button>
       )}
     </div>
