@@ -4,10 +4,10 @@
   --c-canvas: #FFFFFF;      /* 页面底色 */
   --c-sunken: #F5F7F6;      /* 侧栏、输入框、悬停行、此刻专注块 */
   --c-ink: #17201C;         /* 主文字 */
-  --c-ink-2: #4A5550;       /* 次要文字 */
-  --c-ink-3: #8A938E;       /* 弱化 / 标签 */
+  --c-ink-2: #3C4641;       /* 次要文字 */
+  --c-ink-3: #626D67;       /* 弱化 / 标签 */
   --c-rule: #E6E9E7;        /* 细分隔线 */
-  --c-rule-strong: #CDD3D0; /* 点线、勾选框描边、合计线 */
+  --c-rule-strong: #BFC7C3; /* 点线、勾选框描边、合计线 */
   --c-accent: #2F5D50;
   --c-accent-hover: #244A40;
   --c-accent-tint: #EEF4F1;
@@ -20,10 +20,10 @@
   --c-canvas: #121614;
   --c-sunken: #1A1F1C;
   --c-ink: #E7ECE9;
-  --c-ink-2: #A9B3AE;
-  --c-ink-3: #6F7A74;
+  --c-ink-2: #BAC4BF;
+  --c-ink-3: #8E9B94;
   --c-rule: #262C29;
-  --c-rule-strong: #36403B;
+  --c-rule-strong: #424E48;
   --c-accent: #7FB5A2;
   --c-accent-hover: #96C4B3;
   --c-accent-tint: rgba(127, 181, 162, 0.10);
