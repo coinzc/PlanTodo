@@ -1,14 +1,7 @@
-import {
-  Check,
-  CheckCircle2,
-  Pause,
-  Play,
-  RotateCcw,
-  Timer,
-} from 'lucide-react';
+import { Check, ChevronDown, Pause, Play, RotateCcw } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import { useFocusTimerStore } from '@/hooks/useFocusTimer';
-import { formatMinutes, formatSecondsClock } from '@/utils/date';
+import { formatHM, formatSecondsClock } from '@/utils/date';
 
 interface FocusNowCardProps {
   task: Task | null;
@@ -38,17 +31,11 @@ export function FocusNowCard({
 
   if (!task) {
     return (
-      <section
-        className="paper-card rounded-2xl p-6 text-center"
-        style={{ backgroundColor: 'var(--bg-surface)' }}
-      >
-        <p className="font-editorial text-lg font-medium" style={{ color: 'var(--ink-primary)' }}>
-          此刻没有进行中的任务
-        </p>
-        <p className="mt-1.5 text-sm" style={{ color: 'var(--ink-muted)' }}>
+      <section className="mt-6 rounded-lg bg-sunken px-6 py-5" aria-label="此刻专注">
+        <p className="text-[13px] text-ink-3">
           {remainingTasks.length > 0
-            ? '从下方挑一件事点击「专注」，把注意力锁定在唯一目标上。'
-            : '今日清单已经清空，或者可以去「规划明天」安排下一天。'}
+            ? '从下方挑一条任务点击专注，把注意力锁定在当前这一件事。'
+            : '今日条目已全部清空，可以休息或前往规划明天。'}
         </p>
       </section>
     );
@@ -64,6 +51,9 @@ export function FocusNowCard({
       : 0;
 
   const isRunningThisTask = running && isSameTimerTask;
+  const isPomodoroSelected =
+    mode === 'countdown' && targetSeconds === 25 * 60;
+  const isCountdownSelected = mode === 'countdown' && !isPomodoroSelected;
 
   const handleTogglePlay = () => {
     if (!isSameTimerTask) {
@@ -83,174 +73,118 @@ export function FocusNowCard({
 
   return (
     <section
-      className="paper-card-lift rounded-2xl p-5 sm:p-6"
-      style={{
-        borderTop: '3px solid var(--accent-primary)',
-      }}
+      className="mt-6 rounded-lg bg-sunken px-6 py-5"
       aria-label="此刻专注"
     >
+      {/* Top Row: Label & Mode Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
-            style={{
-              backgroundColor: 'var(--accent-soft)',
-              color: 'var(--accent-primary)',
-            }}
-          >
-            <Timer className="h-3.5 w-3.5" />
-            此刻专注
-          </span>
-          {task.tier === 'core' && (
-            <span className="text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
-              · 核心必做
-            </span>
-          )}
-        </div>
+        <span className="text-xs text-ink-3">
+          此刻{task.tier === 'core' ? ' · 核心' : ''}
+        </span>
 
-        {/* Mode Switch */}
-        <div
-          className="inline-flex rounded-full p-0.5 text-xs"
-          style={{ backgroundColor: 'var(--bg-surface-subtle)' }}
-        >
+        <div className="flex items-center gap-3 text-xs">
           <button
             type="button"
             onClick={() => setMode('countdown', Math.min(task.estimatedMinutes, 60))}
-            className="rounded-full px-2.5 py-1 transition-colors cursor-pointer"
-            style={{
-              backgroundColor:
-                mode === 'countdown' ? 'var(--bg-surface)' : 'transparent',
-              color:
-                mode === 'countdown' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-            }}
+            className={`pb-0.5 transition-colors cursor-pointer ${
+              isCountdownSelected
+                ? 'text-ink border-b border-ink'
+                : 'text-ink-3 hover:text-ink-2'
+            }`}
           >
             倒计时
           </button>
           <button
             type="button"
             onClick={() => setMode('countdown', 25)}
-            className="rounded-full px-2.5 py-1 transition-colors cursor-pointer"
-            style={{
-              backgroundColor:
-                mode === 'countdown' && targetSeconds === 25 * 60 && isSameTimerTask
-                  ? 'var(--bg-surface)'
-                  : 'transparent',
-              color: 'var(--ink-muted)',
-            }}
+            className={`pb-0.5 transition-colors cursor-pointer ${
+              isPomodoroSelected
+                ? 'text-ink border-b border-ink'
+                : 'text-ink-3 hover:text-ink-2'
+            }`}
           >
             番茄 25m
           </button>
           <button
             type="button"
             onClick={() => setMode('stopwatch')}
-            className="rounded-full px-2.5 py-1 transition-colors cursor-pointer"
-            style={{
-              backgroundColor:
-                mode === 'stopwatch' ? 'var(--bg-surface)' : 'transparent',
-              color:
-                mode === 'stopwatch' ? 'var(--ink-primary)' : 'var(--ink-muted)',
-            }}
+            className={`pb-0.5 transition-colors cursor-pointer ${
+              mode === 'stopwatch'
+                ? 'text-ink border-b border-ink'
+                : 'text-ink-3 hover:text-ink-2'
+            }`}
           >
             正计时
           </button>
         </div>
       </div>
 
-      {/* Title & Big Clock */}
-      <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Middle Row: Title & 44px Monospace Clock */}
+      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
         <div className="min-w-0 flex-1">
-          <h2
-            className="font-editorial text-xl sm:text-2xl font-semibold leading-snug"
-            style={{ color: 'var(--ink-primary)' }}
-          >
+          <h2 className="text-[20px] font-semibold leading-snug text-ink">
             {task.title}
           </h2>
-          <p className="font-numeric mt-1.5 text-xs" style={{ color: 'var(--ink-muted)' }}>
-            预估 {formatMinutes(task.estimatedMinutes)}
-            {task.actualMinutes > 0 && ` · 已累计专注 ${formatMinutes(task.actualMinutes)}`}
+          <p className="num mt-1 text-xs text-ink-3">
+            预估 {formatHM(task.estimatedMinutes)}
+            {task.actualMinutes > 0 && ` · 已投入 ${formatHM(task.actualMinutes)}`}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div
-            className="font-numeric text-3xl sm:text-4xl font-semibold tracking-tight"
-            style={{
-              color: isRunningThisTask
-                ? 'var(--accent-primary)'
-                : 'var(--ink-primary)',
-            }}
-          >
-            {formatSecondsClock(displaySeconds)}
-          </div>
+        <div
+          className={`num text-[44px] font-light leading-none tracking-[-0.02em] shrink-0 ${
+            isRunningThisTask ? 'text-accent' : 'text-ink'
+          }`}
+        >
+          {formatSecondsClock(displaySeconds)}
         </div>
       </div>
 
-      {/* Inline Subtasks for the Focused Task */}
+      {/* Subtasks (flat, no nested box) */}
       {task.subtasks.length > 0 && (
-        <div
-          className="mt-4 rounded-xl border p-3"
-          style={{
-            backgroundColor: 'var(--bg-surface-subtle)',
-            borderColor: 'var(--border-hairline)',
-          }}
-        >
-          <p className="mb-2 text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-            执行步骤（{task.subtasks.filter((s) => s.done).length}/{task.subtasks.length}）
-          </p>
-          <div className="space-y-1.5">
-            {task.subtasks.map((sub) => (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => onToggleSubtask(task.id, sub.id)}
-                className="flex w-full items-center gap-2 text-left text-xs cursor-pointer"
+        <div className="mt-4 grid gap-1.5">
+          {task.subtasks.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => onToggleSubtask(task.id, sub.id)}
+              className="flex items-center gap-2 text-left text-[13px] cursor-pointer"
+            >
+              <span
+                className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors ${
+                  sub.done
+                    ? 'bg-accent border-accent text-on-accent'
+                    : 'border-rule-strong bg-transparent'
+                }`}
               >
-                <span
-                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded border"
-                  style={{
-                    backgroundColor: sub.done ? 'var(--accent-primary)' : 'transparent',
-                    borderColor: sub.done
-                      ? 'var(--accent-primary)'
-                      : 'var(--border-strong)',
-                    color: 'var(--accent-ink)',
-                  }}
-                >
-                  {sub.done && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                </span>
-                <span
-                  className={sub.done ? 'line-through' : ''}
-                  style={{
-                    color: sub.done ? 'var(--ink-muted)' : 'var(--ink-primary)',
-                  }}
-                >
-                  {sub.title}
-                </span>
-              </button>
-            ))}
-          </div>
+                {sub.done && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+              </span>
+              <span
+                className={sub.done ? 'line-through text-ink-3' : 'text-ink-2'}
+              >
+                {sub.title}
+              </span>
+            </button>
+          ))}
         </div>
       )}
 
       {/* Action Bar */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleTogglePlay}
-            className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-opacity cursor-pointer hover:opacity-92"
-            style={{
-              backgroundColor: 'var(--accent-primary)',
-              color: 'var(--accent-ink)',
-            }}
+            className="btn btn-primary"
           >
             {isRunningThisTask ? (
               <>
-                <Pause className="h-4 w-4" />
+                <Pause className="h-3.5 w-3.5" />
                 暂停专注
               </>
             ) : (
               <>
-                <Play className="h-4 w-4" />
+                <Play className="h-3.5 w-3.5" />
                 {isSameTimerTask && elapsedSeconds > 0 ? '继续专注' : '开始专注'}
               </>
             )}
@@ -260,52 +194,42 @@ export function FocusNowCard({
             <button
               type="button"
               onClick={reset}
+              title="重置计时"
               aria-label="重置计时"
-              className="rounded-xl border p-2.5 transition-colors cursor-pointer"
-              style={{
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--ink-secondary)',
-              }}
+              className="btn-icon"
             >
-              <RotateCcw className="h-4 w-4" />
+              <RotateCcw className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-2">
           {remainingTasks.length > 1 && (
-            <select
-              aria-label="切换专注任务"
-              value={task.id}
-              onChange={(e) => onSelectTask(e.target.value)}
-              className="max-w-[180px] truncate rounded-xl border px-3 py-2 text-xs"
-              style={{
-                backgroundColor: 'var(--bg-surface-subtle)',
-                borderColor: 'var(--border-hairline)',
-                color: 'var(--ink-secondary)',
-              }}
-            >
-              {remainingTasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.tier === 'core' ? '★ ' : ''}
-                  {t.title}
-                </option>
-              ))}
-            </select>
+            <div className="relative inline-flex items-center">
+              <select
+                aria-label="切换专注任务"
+                value={task.id}
+                onChange={(e) => onSelectTask(e.target.value)}
+                className="appearance-none bg-transparent text-[13px] text-ink-2 hover:text-ink max-w-44 truncate pr-5 py-1 cursor-pointer outline-none"
+              >
+                {remainingTasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.tier === 'core' ? '★ ' : ''}
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-0.5 h-3.5 w-3.5 text-ink-3" />
+            </div>
           )}
 
           <button
             type="button"
             onClick={handleCompleteNow}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer"
-            style={{
-              backgroundColor: 'var(--signal-ok-soft)',
-              borderColor: 'var(--signal-ok)',
-              color: 'var(--signal-ok)',
-            }}
+            className="btn btn-ghost"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            完成此项
+            <Check className="h-3.5 w-3.5" />
+            完成
           </button>
         </div>
       </div>
