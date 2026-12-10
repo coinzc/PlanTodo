@@ -3,6 +3,7 @@ import type { DayReview, Task } from '@/types/domain';
 import {
   computeReviewInsights,
   getDayBudgetSummary,
+  getEffectiveCompletedMinutes,
   getPacingStatus,
 } from '@/utils/metrics';
 
@@ -88,5 +89,53 @@ describe('metrics utilities', () => {
     expect(insights.estimationBiasPercent).toBeGreaterThan(30);
     expect(insights.recommendedBudgetMinutes).toBe(300); // round(270 * 1.1 / 30) * 30 = 300
     expect(insights.topReasons[0]).toEqual({ reason: 'overestimated', count: 2 });
+  });
+
+  it('gives partial progress credit from actualMinutes and subtasks capped at 90%', () => {
+    const tasks = [
+      makeTask({ id: 'done', estimatedMinutes: 60, status: 'done' }),
+      makeTask({
+        id: 'inprog-focus',
+        estimatedMinutes: 100,
+        actualMinutes: 95, // Exceeds 90% cap -> capped at 90 until checked off
+        status: 'todo',
+      }),
+      makeTask({
+        id: 'inprog-sub',
+        estimatedMinutes: 60,
+        actualMinutes: 0,
+        status: 'todo',
+        subtasks: [
+          { id: 's1', title: 'a', done: true },
+          { id: 's2', title: 'b', done: false },
+        ],
+      }),
+    ];
+
+    expect(getEffectiveCompletedMinutes(tasks)).toBe(60 + 90 + 30);
+    const summary = getDayBudgetSummary(tasks, 360);
+    expect(summary.completedMinutes).toBe(60);
+    expect(summary.effectiveCompletedMinutes).toBe(180);
+  });
+
+  it('computes real single-task effort accuracy bias when actualCompletedMinutes is logged', () => {
+    const reviews: DayReview[] = [
+      {
+        date: '2026-12-07',
+        plannedMinutes: 300,
+        completedMinutes: 200,
+        actualCompletedMinutes: 250,
+        plannedCount: 4,
+        completedCount: 3,
+        corePlannedCount: 3,
+        coreCompletedCount: 3,
+        reasons: [],
+        note: '',
+        closedAt: '2026-12-07T21:00:00Z',
+      },
+    ];
+    const insights = computeReviewInsights(reviews, 7, '2026-12-08');
+    expect(insights.avgActualMinutes).toBe(250);
+    expect(insights.effortAccuracyBiasPercent).toBe(25); // (250-200)/200 = +25%
   });
 });

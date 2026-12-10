@@ -111,4 +111,91 @@ describe('usePlanStore core domain rules', () => {
 
     expect(() => store.importJson('{ invalid json')).toThrow();
   });
+
+  it('supports undo after deleting a task', () => {
+    const store = usePlanStore.getState();
+    const added = store.addTask({ title: 'Accidental delete', bucket: 'inbox', estimatedMinutes: 30 });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+
+    store.deleteTask(added.data.id);
+    expect(usePlanStore.getState().tasks).toHaveLength(0);
+    expect(usePlanStore.getState().toasts.some((t) => t.action?.label === '撤销')).toBe(true);
+
+    const undone = usePlanStore.getState().undo();
+    expect(undone).toBe(true);
+    expect(usePlanStore.getState().tasks).toHaveLength(1);
+    expect(usePlanStore.getState().tasks[0].title).toBe('Accidental delete');
+  });
+
+  it('reorders tasks and enforces core limit when dragging across tiers', () => {
+    const store = usePlanStore.getState();
+    const date = '2026-12-10';
+    const c1 = store.addTask({ title: 'C1', bucket: 'planned', plannedDate: date, tier: 'core' });
+    const c2 = store.addTask({ title: 'C2', bucket: 'planned', plannedDate: date, tier: 'core' });
+    const c3 = store.addTask({ title: 'C3', bucket: 'planned', plannedDate: date, tier: 'core' });
+    const o1 = store.addTask({ title: 'O1', bucket: 'planned', plannedDate: date, tier: 'optional' });
+
+    if (c1.ok && c2.ok && c3.ok && o1.ok) {
+      const reorderWithin = store.reorderTask(c3.data.id, c1.data.id, 'core');
+      expect(reorderWithin.ok).toBe(true);
+      const afterOrder = usePlanStore
+        .getState()
+        .tasks.filter((t) => t.tier === 'core')
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+        .map((t) => t.title);
+      expect(afterOrder).toEqual(['C3', 'C1', 'C2']);
+
+      // Dragging optional into full 3/3 core must fail with CORE_LIMIT_REACHED
+      const blocked = store.reorderTask(o1.data.id, c1.data.id, 'core');
+      expect(blocked.ok).toBe(false);
+      if (!blocked.ok) expect(blocked.reason).toBe('CORE_LIMIT_REACHED');
+    }
+  });
+
+  it('supports multi-day catchup shutdown, closed review auto-sync, and routine templates', () => {
+    const store = usePlanStore.getState();
+    const d1 = '2026-12-07';
+    const d2 = '2026-12-08';
+    const today = '2026-12-09';
+
+    const t1 = store.addTask({ title: 'Sat task', bucket: 'planned', plannedDate: d1, tier: 'core', estimatedMinutes: 60 });
+    const t2 = store.addTask({ title: 'Sun task', bucket: 'planned', plannedDate: d2, tier: 'optional', estimatedMinutes: 30 });
+    expect(usePlanStore.getState().getUnclosedPastDates(today)).toEqual([d1, d2]);
+
+    if (t1.ok && t2.ok) {
+      store.completeMultiDayShutdown({
+        dates: [d1, d2],
+        targetDate: today,
+        decisions: {
+          [t1.data.id]: 'move_tomorrow',
+          [t2.data.id]: 'drop',
+        },
+        reasons: ['interrupted'],
+        note: '周末补收尾',
+      });
+      expect(usePlanStore.getState().getUnclosedPastDates(today)).toEqual([]);
+      expect(usePlanStore.getState().tasks.find((t) => t.id === t1.data.id)?.plannedDate).toBe(today);
+    }
+
+    // Closed-out review auto-sync (adding & completing a task after today is closed out)
+    store.completeShutdown({ date: today, decisions: {}, reasons: [], note: '' });
+    const postCloseTask = store.addTask({ title: 'Late evening item', bucket: 'planned', plannedDate: today, tier: 'core', estimatedMinutes: 60 });
+    if (postCloseTask.ok) {
+      store.toggleTaskDone(postCloseTask.data.id);
+      const rev = usePlanStore.getState().reviews.find((r) => r.date === today);
+      expect(rev?.completedCount).toBe(1);
+    }
+
+    // Routine templates
+    const rtn = store.addRoutine({ title: '晨间阅读', estimatedMinutes: 30, defaultTier: 'optional' });
+    expect(rtn.ok).toBe(true);
+    if (rtn.ok) {
+      const applied = store.applyRoutineToDate(rtn.data.id, '2026-12-10');
+      expect(applied.ok).toBe(true);
+      expect(
+        usePlanStore.getState().tasks.some((t) => t.plannedDate === '2026-12-10' && t.title === '晨间阅读')
+      ).toBe(true);
+    }
+  });
 });
