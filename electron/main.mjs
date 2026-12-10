@@ -5,12 +5,16 @@ import {
   app,
   BrowserWindow,
   Menu,
+  Notification,
   Tray,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
+  nativeTheme,
   net,
   protocol,
+  screen,
   shell,
 } from 'electron';
 
@@ -22,6 +26,13 @@ const isDev =
   (process.argv.includes('--dev') || process.env.PLAN_DESKTOP_DEV === '1');
 const SHORTCUT_ACCELERATOR = 'CommandOrControl+Alt+P';
 const SHORTCUT_LABEL = 'Ctrl+Alt+P';
+
+const NORMAL_MIN_W = 400;
+const NORMAL_MIN_H = 640;
+const MINI_W = 360;
+const MINI_H = 104;
+const MINI_MIN_W = 300;
+const MINI_MIN_H = 88;
 
 // Register stable privileged origin app://plantodo so IndexedDB data persists even if portable exe moves
 protocol.registerSchemesAsPrivileged([
@@ -48,32 +59,72 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let currentAlwaysOnTop = false;
+let preMiniAlwaysOnTop = false;
+let isMiniMode = false;
+let normalBounds = null;
+let currentIsDark = false;
+let trayHintShown = false;
 let currentTrayTooltip = `PlanTodo · 日计（${SHORTCUT_LABEL} 唤起）`;
 
 function getStateFilePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
 }
 
+function isRectVisibleOnAnyDisplay(bounds) {
+  if (typeof bounds.x !== 'number' || typeof bounds.y !== 'number') return false;
+  const displays = screen.getAllDisplays();
+  // Ensure at least a 80x40 strip of the window top bar lies inside an active display workArea
+  return displays.some((display) => {
+    const wa = display.workArea;
+    const overlapX =
+      Math.min(bounds.x + bounds.width, wa.x + wa.width) - Math.max(bounds.x, wa.x);
+    const overlapY =
+      Math.min(bounds.y + 48, wa.y + wa.height) - Math.max(bounds.y, wa.y);
+    return overlapX >= 80 && overlapY >= 24;
+  });
+}
+
 function loadWindowState() {
   try {
     const raw = fs.readFileSync(getStateFilePath(), 'utf-8');
     const parsed = JSON.parse(raw);
-    return {
-      width: typeof parsed.width === 'number' ? Math.max(400, parsed.width) : 1120,
-      height: typeof parsed.height === 'number' ? Math.max(640, parsed.height) : 760,
+    const width =
+      typeof parsed.width === 'number' ? Math.max(NORMAL_MIN_W, parsed.width) : 1120;
+    const height =
+      typeof parsed.height === 'number' ? Math.max(NORMAL_MIN_H, parsed.height) : 760;
+    const candidate = {
+      width,
+      height,
       x: typeof parsed.x === 'number' ? parsed.x : undefined,
       y: typeof parsed.y === 'number' ? parsed.y : undefined,
+    };
+    const safeVisible = isRectVisibleOnAnyDisplay(candidate);
+    return {
+      width,
+      height,
+      x: safeVisible ? candidate.x : undefined,
+      y: safeVisible ? candidate.y : undefined,
       alwaysOnTop: Boolean(parsed.alwaysOnTop),
+      isDark: Boolean(parsed.isDark),
+      trayHintShown: Boolean(parsed.trayHintShown),
     };
   } catch {
-    return { width: 1120, height: 760, alwaysOnTop: false };
+    return {
+      width: 1120,
+      height: 760,
+      x: undefined,
+      y: undefined,
+      alwaysOnTop: false,
+      isDark: false,
+      trayHintShown: false,
+    };
   }
 }
 
 function saveWindowState() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   try {
-    const bounds = mainWindow.getBounds();
+    const bounds = isMiniMode && normalBounds ? normalBounds : mainWindow.getBounds();
     fs.writeFileSync(
       getStateFilePath(),
       JSON.stringify(
@@ -82,7 +133,9 @@ function saveWindowState() {
           height: bounds.height,
           x: bounds.x,
           y: bounds.y,
-          alwaysOnTop: currentAlwaysOnTop,
+          alwaysOnTop: isMiniMode ? preMiniAlwaysOnTop : currentAlwaysOnTop,
+          isDark: currentIsDark,
+          trayHintShown,
         },
         null,
         2
@@ -91,6 +144,15 @@ function saveWindowState() {
   } catch {
     // Ignore disk write issues on shutdown
   }
+}
+
+function resolveAssetPath(filename) {
+  const candidates = [
+    path.join(rootDir, 'build', filename),
+    path.join(rootDir.replace('app.asar', 'app.asar.unpacked'), 'build', filename),
+    path.join(process.resourcesPath ?? '', filename),
+  ];
+  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
 }
 
 function loadNativeIcon(filename, fallbackFilename) {
@@ -108,25 +170,94 @@ function loadNativeIcon(filename, fallbackFilename) {
   }
 }
 
-function broadcastDesktopState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('desktop:state-changed', {
+function getDesktopStatePayload() {
+  return {
     isDesktop: true,
     alwaysOnTop: currentAlwaysOnTop,
+    miniMode: isMiniMode,
     shortcut: SHORTCUT_LABEL,
     version: app.getVersion(),
-  });
+  };
+}
+
+function broadcastDesktopState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send('desktop:state-changed', getDesktopStatePayload());
+}
+
+function applyTitleBarTheme(isDark) {
+  currentIsDark = Boolean(isDark);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const bg = currentIsDark ? '#121614' : '#FFFFFF';
+  const symbol = currentIsDark ? '#BAC4BF' : '#3C4641';
+  mainWindow.setBackgroundColor(bg);
+  if (typeof mainWindow.setTitleBarOverlay === 'function') {
+    try {
+      mainWindow.setTitleBarOverlay({
+        color: bg,
+        symbolColor: symbol,
+        height: isMiniMode ? 28 : 34,
+      });
+    } catch {
+      // Non-Windows or unsupported overlay
+    }
+  }
 }
 
 function setAlwaysOnTop(nextValue) {
   currentAlwaysOnTop = Boolean(nextValue);
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setAlwaysOnTop(currentAlwaysOnTop, 'normal');
+    mainWindow.setAlwaysOnTop(currentAlwaysOnTop, isMiniMode ? 'floating' : 'normal');
   }
   saveWindowState();
   rebuildTrayMenu();
   broadcastDesktopState();
   return currentAlwaysOnTop;
+}
+
+function setMiniMode(enable) {
+  if (!mainWindow || mainWindow.isDestroyed()) return isMiniMode;
+  const next = Boolean(enable);
+  if (next === isMiniMode) return isMiniMode;
+
+  if (next) {
+    normalBounds = mainWindow.getBounds();
+    preMiniAlwaysOnTop = currentAlwaysOnTop;
+    isMiniMode = true;
+    mainWindow.setMinimumSize(MINI_MIN_W, MINI_MIN_H);
+    if (mainWindow.isMaximized()) {
+      mainWindow.unmaximize();
+    }
+    const display = screen.getDisplayMatching(normalBounds);
+    const wa = display.workArea;
+    const miniX = Math.max(wa.x + 12, wa.x + wa.width - MINI_W - 20);
+    const miniY = wa.y + 20;
+    mainWindow.setBounds({ x: miniX, y: miniY, width: MINI_W, height: MINI_H }, true);
+    currentAlwaysOnTop = true;
+    mainWindow.setAlwaysOnTop(true, 'floating');
+  } else {
+    isMiniMode = false;
+    mainWindow.setMinimumSize(NORMAL_MIN_W, NORMAL_MIN_H);
+    const restore = normalBounds ?? { width: 1120, height: 760 };
+    if (isRectVisibleOnAnyDisplay(restore)) {
+      mainWindow.setBounds(restore, true);
+    } else {
+      mainWindow.setSize(
+        Math.max(NORMAL_MIN_W, restore.width || 1120),
+        Math.max(NORMAL_MIN_H, restore.height || 760),
+        true
+      );
+      mainWindow.center();
+    }
+    currentAlwaysOnTop = preMiniAlwaysOnTop;
+    mainWindow.setAlwaysOnTop(currentAlwaysOnTop, 'normal');
+  }
+
+  applyTitleBarTheme(currentIsDark);
+  saveWindowState();
+  rebuildTrayMenu();
+  broadcastDesktopState();
+  return isMiniMode;
 }
 
 function showAndFocusWindow() {
@@ -155,6 +286,15 @@ function rebuildTrayMenu() {
       click: () => toggleWindowVisibility(),
     },
     {
+      label: '迷你专注悬浮条',
+      type: 'checkbox',
+      checked: isMiniMode,
+      click: (item) => {
+        showAndFocusWindow();
+        setMiniMode(item.checked);
+      },
+    },
+    {
       label: '窗口置顶',
       type: 'checkbox',
       checked: currentAlwaysOnTop,
@@ -171,15 +311,6 @@ function rebuildTrayMenu() {
     },
   ]);
   tray.setContextMenu(menu);
-}
-
-function resolveAssetPath(filename) {
-  const candidates = [
-    path.join(rootDir, 'build', filename),
-    path.join(rootDir.replace('app.asar', 'app.asar.unpacked'), 'build', filename),
-    path.join(process.resourcesPath ?? '', filename),
-  ];
-  return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
 }
 
 function createTray() {
@@ -209,17 +340,29 @@ function registerAppProtocol() {
 function createMainWindow() {
   const saved = loadWindowState();
   currentAlwaysOnTop = saved.alwaysOnTop;
+  currentIsDark = saved.isDark;
+  trayHintShown = saved.trayHintShown;
+  nativeTheme.themeSource = currentIsDark ? 'dark' : 'light';
 
+  const initialBg = currentIsDark ? '#121614' : '#FFFFFF';
+  const initialSymbol = currentIsDark ? '#BAC4BF' : '#3C4641';
   const winIcon = loadNativeIcon('icon.png');
+
   mainWindow = new BrowserWindow({
     width: saved.width,
     height: saved.height,
     x: saved.x,
     y: saved.y,
-    minWidth: 400,
-    minHeight: 640,
+    minWidth: NORMAL_MIN_W,
+    minHeight: NORMAL_MIN_H,
     title: 'PlanTodo · 日计',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: initialBg,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: initialBg,
+      symbolColor: initialSymbol,
+      height: 34,
+    },
     autoHideMenuBar: true,
     alwaysOnTop: currentAlwaysOnTop,
     icon: winIcon.isEmpty() ? undefined : winIcon,
@@ -260,32 +403,87 @@ function createMainWindow() {
     if (!isQuitting) {
       event.preventDefault();
       mainWindow.hide();
+      if (!trayHintShown) {
+        trayHintShown = true;
+        saveWindowState();
+        try {
+          if (Notification.isSupported()) {
+            new Notification({
+              title: 'PlanTodo 仍在托盘运行',
+              body: `点击系统托盘图标或按 ${SHORTCUT_LABEL} 可随时唤起窗口。`,
+            }).show();
+          }
+        } catch {
+          // Ignore notification failure
+        }
+      }
     }
   });
 }
 
 function registerIpcHandlers() {
-  ipcMain.handle('desktop:get-state', () => ({
-    isDesktop: true,
-    alwaysOnTop: currentAlwaysOnTop,
-    shortcut: SHORTCUT_LABEL,
-    version: app.getVersion(),
-  }));
+  ipcMain.handle('desktop:get-state', () => getDesktopStatePayload());
 
   ipcMain.handle('desktop:toggle-always-on-top', () => {
-    const next = setAlwaysOnTop(!currentAlwaysOnTop);
-    return {
-      isDesktop: true,
-      alwaysOnTop: next,
-      shortcut: SHORTCUT_LABEL,
-      version: app.getVersion(),
-    };
+    setAlwaysOnTop(!currentAlwaysOnTop);
+    return getDesktopStatePayload();
+  });
+
+  ipcMain.handle('desktop:toggle-mini-mode', () => {
+    setMiniMode(!isMiniMode);
+    return getDesktopStatePayload();
+  });
+
+  ipcMain.on('desktop:sync-theme', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const mode = payload.mode;
+    if (mode === 'light' || mode === 'dark' || mode === 'system') {
+      nativeTheme.themeSource = mode;
+    }
+    applyTitleBarTheme(Boolean(payload.isDark));
+    saveWindowState();
   });
 
   ipcMain.on('desktop:update-tray-tooltip', (_event, tooltipText) => {
     if (typeof tooltipText === 'string' && tooltipText.trim() && tray) {
       currentTrayTooltip = `${tooltipText.trim()}（${SHORTCUT_LABEL}）`;
       tray.setToolTip(currentTrayTooltip);
+    }
+  });
+
+  ipcMain.handle('desktop:choose-backup-dir', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择自动备份目录（可选 OneDrive / 坚果云等同步目录）',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('desktop:write-auto-backup', async (_event, payload) => {
+    try {
+      const dirPath = payload?.dirPath;
+      const jsonContent = payload?.jsonContent;
+      const dateKey = payload?.dateKey;
+      if (typeof dirPath !== 'string' || !dirPath.trim() || typeof jsonContent !== 'string') {
+        return { ok: false, error: '无效的备份目录或内容' };
+      }
+      if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
+        return { ok: false, error: '备份目录不存在' };
+      }
+      const latestPath = path.join(dirPath, 'plantodo-latest.json');
+      fs.writeFileSync(latestPath, jsonContent, 'utf-8');
+      if (typeof dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+        const datedPath = path.join(dirPath, `plantodo-${dateKey}.json`);
+        fs.writeFileSync(datedPath, jsonContent, 'utf-8');
+      }
+      return { ok: true, filePath: latestPath };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : '写入备份失败',
+      };
     }
   });
 

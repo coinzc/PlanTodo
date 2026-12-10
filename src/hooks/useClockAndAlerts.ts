@@ -50,6 +50,7 @@ export function useClockAndAlerts(): Date {
       if (themeMeta) {
         themeMeta.setAttribute('content', isDark ? '#121614' : '#FFFFFF');
       }
+      window.planDesktop?.syncTheme(settings.theme, isDark);
     };
     applyTheme();
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');
