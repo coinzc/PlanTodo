@@ -1,8 +1,87 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
-import { usePlanStore } from '@/store/usePlanStore';
+import type { Task } from '@/types/domain';
+import { onTaskFinalized, usePlanStore } from '@/store/usePlanStore';
 
 export type TimerMode = 'countdown' | 'stopwatch';
+
+const TIMER_STORAGE_KEY = 'plantodo_focus_timer_v1';
+
+interface PersistedTimerSnapshot {
+  taskId: string | null;
+  mode: TimerMode;
+  targetSeconds: number;
+  elapsedBeforeRunSec: number;
+  unflushedSeconds: number;
+  running: boolean;
+  startedAtMs: number | null;
+}
+
+export function getRemainingEstimateMinutes(
+  task: Pick<Task, 'estimatedMinutes' | 'actualMinutes'>
+): number {
+  const remaining = task.estimatedMinutes - task.actualMinutes;
+  if (remaining >= 5) return Math.min(480, remaining);
+  return Math.max(5, Math.min(480, task.estimatedMinutes));
+}
+
+function saveTimerSnapshot(state: PersistedTimerSnapshot): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (!state.taskId && !state.running && state.elapsedBeforeRunSec === 0) {
+      window.localStorage.removeItem(TIMER_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(TIMER_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadTimerSnapshot(): Partial<FocusTimerState> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(TIMER_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<PersistedTimerSnapshot>;
+    if (!parsed || typeof parsed !== 'object') return {};
+
+    const mode: TimerMode = parsed.mode === 'stopwatch' ? 'stopwatch' : 'countdown';
+    const targetSeconds =
+      typeof parsed.targetSeconds === 'number' && parsed.targetSeconds >= 60
+        ? parsed.targetSeconds
+        : 25 * 60;
+    const elapsedBeforeRunSec =
+      typeof parsed.elapsedBeforeRunSec === 'number'
+        ? Math.max(0, parsed.elapsedBeforeRunSec)
+        : 0;
+    const unflushedSeconds =
+      typeof parsed.unflushedSeconds === 'number'
+        ? Math.max(0, parsed.unflushedSeconds)
+        : 0;
+    const running = Boolean(parsed.running && parsed.startedAtMs);
+    const startedAtMs = running && typeof parsed.startedAtMs === 'number' ? parsed.startedAtMs : null;
+
+    let elapsedSeconds = elapsedBeforeRunSec;
+    if (running && startedAtMs) {
+      const deltaSec = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+      elapsedSeconds = elapsedBeforeRunSec + deltaSec;
+    }
+
+    return {
+      taskId: typeof parsed.taskId === 'string' ? parsed.taskId : null,
+      mode,
+      targetSeconds,
+      elapsedSeconds,
+      elapsedBeforeRunSec,
+      unflushedSeconds,
+      running,
+      startedAtMs,
+    };
+  } catch {
+    return {};
+  }
+}
 
 interface FocusTimerState {
   taskId: string | null;
@@ -21,6 +100,7 @@ interface FocusTimerState {
   setMode: (mode: TimerMode, durationMinutes?: number) => void;
   tick: () => void;
   flushRecordedMinutes: () => void;
+  stopForTask: (taskId: string, flushMinutes?: boolean) => void;
 }
 
 function playGentleChime(): void {
@@ -47,23 +127,25 @@ function playGentleChime(): void {
   }
 }
 
+const restored = loadTimerSnapshot();
+
 export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
-  taskId: null,
-  mode: 'countdown',
-  targetSeconds: 25 * 60,
-  elapsedSeconds: 0,
-  running: false,
-  startedAtMs: null,
-  elapsedBeforeRunSec: 0,
-  unflushedSeconds: 0,
+  taskId: restored.taskId ?? null,
+  mode: restored.mode ?? 'countdown',
+  targetSeconds: restored.targetSeconds ?? 25 * 60,
+  elapsedSeconds: restored.elapsedSeconds ?? 0,
+  running: restored.running ?? false,
+  startedAtMs: restored.startedAtMs ?? null,
+  elapsedBeforeRunSec: restored.elapsedBeforeRunSec ?? 0,
+  unflushedSeconds: restored.unflushedSeconds ?? 0,
 
   startForTask: (taskId, durationMinutes, mode = 'countdown') => {
     const prev = get();
     if (prev.running) {
       prev.pause();
     }
-    const clampedMin = Math.max(5, Math.min(240, durationMinutes));
-    set({
+    const clampedMin = Math.max(5, Math.min(480, durationMinutes));
+    const next = {
       taskId,
       mode,
       targetSeconds: clampedMin * 60,
@@ -72,7 +154,9 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
       unflushedSeconds: 0,
       running: true,
       startedAtMs: Date.now(),
-    });
+    };
+    set(next);
+    saveTimerSnapshot(next);
   },
 
   toggleRun: (fallbackTaskId, fallbackMinutes = 25) => {
@@ -90,15 +174,16 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
       return;
     }
 
-    // If countdown already hit zero, restart
     const restart =
       state.mode === 'countdown' && state.elapsedSeconds >= state.targetSeconds;
-    set({
+    const next = {
       running: true,
       startedAtMs: Date.now(),
       elapsedBeforeRunSec: restart ? 0 : state.elapsedSeconds,
       elapsedSeconds: restart ? 0 : state.elapsedSeconds,
-    });
+    };
+    set(next);
+    saveTimerSnapshot({ ...get(), ...next });
   },
 
   pause: () => {
@@ -114,13 +199,15 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
       usePlanStore.getState().addActualMinutes(state.taskId, wholeMinutes);
     }
 
-    set({
+    const next = {
       running: false,
       startedAtMs: null,
       elapsedSeconds: totalElapsed,
       elapsedBeforeRunSec: totalElapsed,
       unflushedSeconds: totalUnflushed % 60,
-    });
+    };
+    set(next);
+    saveTimerSnapshot({ ...get(), ...next });
   },
 
   reset: () => {
@@ -128,13 +215,15 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
     if (state.running) {
       state.pause();
     }
-    set({
+    const next = {
       elapsedSeconds: 0,
       elapsedBeforeRunSec: 0,
       unflushedSeconds: 0,
       startedAtMs: null,
       running: false,
-    });
+    };
+    set(next);
+    saveTimerSnapshot({ ...get(), ...next });
   },
 
   setMode: (mode, durationMinutes) => {
@@ -142,17 +231,19 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
     if (state.running) {
       state.pause();
     }
-    set({
+    const next = {
       mode,
       targetSeconds:
         durationMinutes !== undefined
-          ? Math.max(5, durationMinutes) * 60
+          ? Math.max(5, Math.min(480, durationMinutes)) * 60
           : state.targetSeconds,
       elapsedSeconds: 0,
       elapsedBeforeRunSec: 0,
       startedAtMs: null,
       running: false,
-    });
+    };
+    set(next);
+    saveTimerSnapshot({ ...get(), ...next });
   },
 
   tick: () => {
@@ -169,13 +260,15 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
       if (state.taskId) {
         usePlanStore.getState().addActualMinutes(state.taskId, wholeMinutes);
       }
-      set({
+      const next = {
         running: false,
         startedAtMs: null,
         elapsedSeconds: state.targetSeconds,
         elapsedBeforeRunSec: state.targetSeconds,
         unflushedSeconds: 0,
-      });
+      };
+      set(next);
+      saveTimerSnapshot({ ...get(), ...next });
       playGentleChime();
       usePlanStore.getState().pushToast('本轮专注计时结束，休息一下或勾选完成！', 'success');
       return;
@@ -189,12 +282,37 @@ export const useFocusTimerStore = create<FocusTimerState>((set, get) => ({
     if (state.running) {
       state.pause();
     }
-    if (state.taskId && state.unflushedSeconds >= 30) {
-      usePlanStore.getState().addActualMinutes(state.taskId, 1);
+    const latest = get();
+    if (latest.taskId && latest.unflushedSeconds >= 30) {
+      usePlanStore.getState().addActualMinutes(latest.taskId, 1);
       set({ unflushedSeconds: 0 });
+      saveTimerSnapshot({ ...get(), unflushedSeconds: 0 });
     }
   },
+
+  stopForTask: (taskId, flushMinutes = true) => {
+    const state = get();
+    if (state.taskId !== taskId) return;
+    if (flushMinutes) {
+      state.flushRecordedMinutes();
+    }
+    const next = {
+      taskId: null,
+      elapsedSeconds: 0,
+      elapsedBeforeRunSec: 0,
+      unflushedSeconds: 0,
+      startedAtMs: null,
+      running: false,
+    };
+    set(next);
+    saveTimerSnapshot({ ...get(), ...next });
+  },
 }));
+
+// Automatically flush & stop focus timer whenever its task is completed, deleted, or moved away
+onTaskFinalized((taskId, flushMinutes) => {
+  useFocusTimerStore.getState().stopForTask(taskId, flushMinutes);
+});
 
 export function useFocusTimerTicker(): void {
   const running = useFocusTimerStore((s) => s.running);
@@ -202,6 +320,7 @@ export function useFocusTimerTicker(): void {
 
   useEffect(() => {
     if (!running) return;
+    tick();
     const id = window.setInterval(tick, 1000);
     const onVisible = () => tick();
     document.addEventListener('visibilitychange', onVisible);

@@ -31,8 +31,17 @@ export interface Task {
   status: TaskStatus;
   subtasks: Subtask[];
   postponedCount: number;
+  sortOrder?: number;
   createdAt: string;
   completedAt: string | null;
+}
+
+export interface RoutineTemplate {
+  id: string;
+  title: string;
+  estimatedMinutes: number;
+  defaultTier: TaskTier;
+  createdAt: string;
 }
 
 export interface DayPlan {
@@ -46,6 +55,7 @@ export interface DayReview {
   date: string;
   plannedMinutes: number;
   completedMinutes: number;
+  actualCompletedMinutes?: number; // Logged focus minutes on completed tasks
   plannedCount: number;
   completedCount: number;
   corePlannedCount: number;
@@ -63,12 +73,14 @@ export interface UserSettings {
   shutdownReminderTime: string; // HH:mm
   notificationsEnabled: boolean;
   theme: ThemeMode;
+  autoBackupDir?: string | null;
 }
 
 export interface PlanData {
   tasks: Task[];
   dayPlans: Record<string, DayPlan>;
   reviews: DayReview[];
+  routines: RoutineTemplate[];
   settings: UserSettings;
 }
 
@@ -90,6 +102,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   shutdownReminderTime: '21:00',
   notificationsEnabled: false,
   theme: 'light',
+  autoBackupDir: null,
 };
 
 export const UNFINISHED_REASON_LABELS: Record<UnfinishedReason, string> = {
@@ -104,6 +117,7 @@ export function createInitialPlanData(): PlanData {
     tasks: [],
     dayPlans: {},
     reviews: [],
+    routines: [],
     settings: { ...DEFAULT_SETTINGS },
   };
 }

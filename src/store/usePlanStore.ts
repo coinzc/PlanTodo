@@ -6,6 +6,7 @@ import {
   type DayPlan,
   type DayReview,
   type PlanData,
+  type RoutineTemplate,
   type ShutdownDecision,
   type Task,
   type TaskBucket,
@@ -24,15 +25,42 @@ import { addDays, createId, getLocalDateKey } from '@/utils/date';
 
 export type ToastTone = 'info' | 'success' | 'warn';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
+}
+
+export interface UndoEntry {
+  label: string;
+  tasks: Task[];
+  dayPlans: Record<string, DayPlan>;
+  reviews: DayReview[];
 }
 
 export type MutationResult<T = void> =
   | ([T] extends [void] ? { ok: true } : { ok: true; data: T })
   | { ok: false; reason: 'CORE_LIMIT_REACHED' | 'NOT_FOUND' | 'INVALID' };
+
+type TaskFinalizedListener = (taskId: string, flushMinutes: boolean) => void;
+const taskFinalizedListeners = new Set<TaskFinalizedListener>();
+
+export function onTaskFinalized(listener: TaskFinalizedListener): () => void {
+  taskFinalizedListeners.add(listener);
+  return () => taskFinalizedListeners.delete(listener);
+}
+
+function notifyTaskFinalized(taskId: string, flushMinutes: boolean): void {
+  for (const listener of taskFinalizedListeners) {
+    listener(taskId, flushMinutes);
+  }
+}
 
 let activeRepository: PlanRepository = defaultPlanRepository;
 
@@ -40,11 +68,32 @@ export function setPlanRepository(repo: PlanRepository): void {
   activeRepository = repo;
 }
 
+function normalizeSortOrder(tasks: Task[]): Task[] {
+  return tasks.map((t, index) =>
+    typeof t.sortOrder === 'number' ? t : { ...t, sortOrder: index }
+  );
+}
+
+export function sortTasksByOrder(tasks: Task[]): Task[] {
+  return [...tasks].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+}
+
+function nextSortOrder(tasks: Task[]): number {
+  let max = -1;
+  for (const t of tasks) {
+    if (typeof t.sortOrder === 'number' && t.sortOrder > max) {
+      max = t.sortOrder;
+    }
+  }
+  return max + 1;
+}
+
 function extractPlanData(state: PlanStore): PlanData {
   return {
     tasks: state.tasks,
     dayPlans: state.dayPlans,
     reviews: state.reviews,
+    routines: state.routines,
     settings: state.settings,
   };
 }
@@ -83,12 +132,74 @@ function ensureDayPlan(
   );
 }
 
+function buildReviewMetricsForDate(
+  tasks: Task[],
+  date: string
+): Pick<
+  DayReview,
+  | 'plannedMinutes'
+  | 'completedMinutes'
+  | 'actualCompletedMinutes'
+  | 'plannedCount'
+  | 'completedCount'
+  | 'corePlannedCount'
+  | 'coreCompletedCount'
+> {
+  const dayTasks = tasks.filter(
+    (t) => t.bucket === 'planned' && t.plannedDate === date && t.status !== 'dropped'
+  );
+  const completedTasks = dayTasks.filter((t) => t.status === 'done');
+  const coreTasks = dayTasks.filter((t) => t.tier === 'core');
+  const coreCompleted = coreTasks.filter((t) => t.status === 'done');
+
+  const plannedMinutes = dayTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+  const completedMinutes = completedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+  const actualCompletedMinutes = completedTasks.reduce(
+    (sum, t) => sum + (t.actualMinutes > 0 ? t.actualMinutes : 0),
+    0
+  );
+
+  return {
+    plannedMinutes,
+    completedMinutes,
+    actualCompletedMinutes: actualCompletedMinutes > 0 ? actualCompletedMinutes : undefined,
+    plannedCount: dayTasks.length,
+    completedCount: completedTasks.length,
+    corePlannedCount: coreTasks.length,
+    coreCompletedCount: coreCompleted.length,
+  };
+}
+
+/**
+ * If a closed-out day's tasks are modified after shutdown, keep its DayReview synchronized.
+ */
+function syncClosedReviewIfNeeded(
+  reviews: DayReview[],
+  dayPlans: Record<string, DayPlan>,
+  tasks: Task[],
+  dateKey: string | null | undefined
+): DayReview[] {
+  if (!dateKey || !dayPlans[dateKey]?.closedOut) return reviews;
+  const idx = reviews.findIndex((r) => r.date === dateKey);
+  if (idx === -1) return reviews;
+  const fresh = buildReviewMetricsForDate(tasks, dateKey);
+  const next = [...reviews];
+  next[idx] = { ...next[idx], ...fresh };
+  return next;
+}
+
 export interface AddTaskInput {
   title: string;
   bucket: TaskBucket;
   plannedDate?: string | null;
   tier?: TaskTier;
   estimatedMinutes?: number;
+}
+
+export interface AddRoutineInput {
+  title: string;
+  estimatedMinutes: number;
+  defaultTier?: TaskTier;
 }
 
 export interface ShutdownSubmission {
@@ -98,12 +209,21 @@ export interface ShutdownSubmission {
   note: string;
 }
 
+export interface MultiDayShutdownSubmission {
+  dates: string[];
+  targetDate: string; // Typically today (catchup) or tomorrow
+  decisions: Record<string, ShutdownDecision>;
+  reasons: UnfinishedReason[];
+  note: string;
+}
+
 export interface PlanStore extends PlanData {
   hydrated: boolean;
   toasts: ToastItem[];
+  lastUndo: UndoEntry | null;
 
   hydrate: () => Promise<void>;
-  resetStoreForTests: (initial?: PlanData) => void;
+  resetStoreForTests: (initial?: Partial<PlanData>) => void;
 
   addTask: (input: AddTaskInput) => MutationResult<Task>;
   updateTask: (
@@ -111,6 +231,11 @@ export interface PlanStore extends PlanData {
     patch: Partial<Pick<Task, 'title' | 'estimatedMinutes' | 'tier' | 'plannedDate' | 'bucket'>>
   ) => MutationResult;
   swapCoreTask: (incomingTaskId: string, outgoingCoreTaskId: string) => MutationResult;
+  reorderTask: (
+    sourceId: string,
+    targetId: string,
+    targetTier?: TaskTier
+  ) => MutationResult;
   toggleTaskDone: (taskId: string) => void;
   deleteTask: (taskId: string) => void;
   moveTaskToDate: (
@@ -128,16 +253,27 @@ export interface PlanStore extends PlanData {
   setActiveTask: (dateKey: string, taskId: string | null) => void;
   addActualMinutes: (taskId: string, deltaMinutes: number) => void;
 
-  completeShutdown: (submission: ShutdownSubmission) => DayReview;
-  getUnclosedPastDate: (todayKey?: string) => string | null;
+  addRoutine: (input: AddRoutineInput) => MutationResult<RoutineTemplate>;
+  deleteRoutine: (routineId: string) => void;
+  applyRoutineToDate: (
+    routineId: string,
+    dateKey: string,
+    overrideTier?: TaskTier
+  ) => MutationResult<Task>;
 
+  completeShutdown: (submission: ShutdownSubmission) => DayReview;
+  completeMultiDayShutdown: (submission: MultiDayShutdownSubmission) => DayReview[];
+  getUnclosedPastDate: (todayKey?: string) => string | null;
+  getUnclosedPastDates: (todayKey?: string) => string[];
+
+  undo: () => boolean;
   updateSettings: (patch: Partial<UserSettings>) => void;
   loadDemoData: () => void;
   clearAllData: () => Promise<void>;
   exportJson: () => string;
   importJson: (rawJson: string) => void;
 
-  pushToast: (message: string, tone?: ToastTone) => void;
+  pushToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   dismissToast: (id: string) => void;
 }
 
@@ -145,14 +281,16 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   ...createInitialPlanData(),
   hydrated: false,
   toasts: [],
+  lastUndo: null,
 
   hydrate: async () => {
     const loaded = await activeRepository.load();
     if (loaded) {
       set({
-        tasks: Array.isArray(loaded.tasks) ? loaded.tasks : [],
+        tasks: normalizeSortOrder(Array.isArray(loaded.tasks) ? loaded.tasks : []),
         dayPlans: loaded.dayPlans ?? {},
         reviews: Array.isArray(loaded.reviews) ? loaded.reviews : [],
+        routines: Array.isArray(loaded.routines) ? loaded.routines : [],
         settings: { ...DEFAULT_SETTINGS, ...(loaded.settings ?? {}) },
         hydrated: true,
       });
@@ -162,14 +300,16 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   },
 
   resetStoreForTests: (initial) => {
-    const base = initial ?? createInitialPlanData();
+    const blank = createInitialPlanData();
     set({
-      tasks: base.tasks,
-      dayPlans: base.dayPlans,
-      reviews: base.reviews,
-      settings: { ...DEFAULT_SETTINGS, ...base.settings },
+      tasks: normalizeSortOrder(initial?.tasks ?? blank.tasks),
+      dayPlans: initial?.dayPlans ?? blank.dayPlans,
+      reviews: initial?.reviews ?? blank.reviews,
+      routines: initial?.routines ?? blank.routines,
+      settings: { ...DEFAULT_SETTINGS, ...(initial?.settings ?? {}) },
       hydrated: true,
       toasts: [],
+      lastUndo: null,
     });
   },
 
@@ -200,10 +340,12 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       status: 'todo',
       subtasks: [],
       postponedCount: 0,
+      sortOrder: nextSortOrder(state.tasks),
       createdAt: new Date().toISOString(),
       completedAt: null,
     };
 
+    const nextTasks = [...state.tasks, newTask];
     const nextDayPlans = { ...state.dayPlans };
     if (plannedDate) {
       const plan = ensureDayPlan(nextDayPlans, plannedDate, state.settings.defaultBudgetMinutes);
@@ -213,9 +355,17 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       };
     }
 
+    const nextReviews = syncClosedReviewIfNeeded(
+      state.reviews,
+      nextDayPlans,
+      nextTasks,
+      plannedDate
+    );
+
     set({
-      tasks: [...state.tasks, newTask],
+      tasks: nextTasks,
       dayPlans: nextDayPlans,
+      reviews: nextReviews,
     });
     persistState(get());
     return { ok: true, data: newTask };
@@ -244,20 +394,35 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         ? Math.max(5, Math.min(480, Math.round(patch.estimatedMinutes)))
         : target.estimatedMinutes;
 
-    set({
-      tasks: state.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              title: nextTitle,
-              bucket: nextBucket,
-              plannedDate: nextDate,
-              tier: nextTier,
-              estimatedMinutes: nextEstimate,
-            }
-          : t
-      ),
-    });
+    const nextTasks = state.tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            title: nextTitle,
+            bucket: nextBucket,
+            plannedDate: nextDate,
+            tier: nextTier,
+            estimatedMinutes: nextEstimate,
+          }
+        : t
+    );
+
+    let nextReviews = syncClosedReviewIfNeeded(
+      state.reviews,
+      state.dayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+    if (nextDate && nextDate !== target.plannedDate) {
+      nextReviews = syncClosedReviewIfNeeded(
+        nextReviews,
+        state.dayPlans,
+        nextTasks,
+        nextDate
+      );
+    }
+
+    set({ tasks: nextTasks, reviews: nextReviews });
     persistState(get());
     return { ok: true };
   },
@@ -271,23 +436,70 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     }
 
     const targetDate = outgoing.plannedDate;
-    set({
-      tasks: state.tasks.map((t) => {
-        if (t.id === outgoingCoreTaskId) {
-          return { ...t, tier: 'optional' };
-        }
-        if (t.id === incomingTaskId) {
-          return {
-            ...t,
-            bucket: 'planned',
-            plannedDate: targetDate,
-            tier: 'core',
-            status: t.status === 'dropped' ? 'todo' : t.status,
-          };
-        }
-        return t;
-      }),
+    const nextTasks = state.tasks.map((t) => {
+      if (t.id === outgoingCoreTaskId) {
+        return { ...t, tier: 'optional' as const };
+      }
+      if (t.id === incomingTaskId) {
+        return {
+          ...t,
+          bucket: 'planned' as const,
+          plannedDate: targetDate,
+          tier: 'core' as const,
+          status: t.status === 'dropped' ? ('todo' as const) : t.status,
+        };
+      }
+      return t;
     });
+
+    const nextReviews = syncClosedReviewIfNeeded(
+      state.reviews,
+      state.dayPlans,
+      nextTasks,
+      targetDate
+    );
+
+    set({ tasks: nextTasks, reviews: nextReviews });
+    persistState(get());
+    return { ok: true };
+  },
+
+  reorderTask: (sourceId, targetId, targetTier) => {
+    if (sourceId === targetId) return { ok: true };
+    const state = get();
+    const source = state.tasks.find((t) => t.id === sourceId);
+    const target = state.tasks.find((t) => t.id === targetId);
+    if (!source || !target) return { ok: false, reason: 'NOT_FOUND' };
+
+    const nextTier = targetTier ?? target.tier;
+    if (
+      source.bucket === 'planned' &&
+      source.plannedDate &&
+      nextTier === 'core' &&
+      source.tier !== 'core' &&
+      countCoreTasksForDate(state.tasks, source.plannedDate, sourceId) >= MAX_CORE_TASKS
+    ) {
+      return { ok: false, reason: 'CORE_LIMIT_REACHED' };
+    }
+
+    const ordered = sortTasksByOrder(state.tasks);
+    const fromIdx = ordered.findIndex((t) => t.id === sourceId);
+    const toIdx = ordered.findIndex((t) => t.id === targetId);
+    if (fromIdx === -1 || toIdx === -1) return { ok: false, reason: 'NOT_FOUND' };
+
+    const [moved] = ordered.splice(fromIdx, 1);
+    const updatedMoved: Task = { ...moved, tier: nextTier };
+    ordered.splice(toIdx, 0, updatedMoved);
+
+    const reindexed = ordered.map((t, idx) => ({ ...t, sortOrder: idx }));
+    const nextReviews = syncClosedReviewIfNeeded(
+      state.reviews,
+      state.dayPlans,
+      reindexed,
+      source.plannedDate
+    );
+
+    set({ tasks: reindexed, reviews: nextReviews });
     persistState(get());
     return { ok: true };
   },
@@ -298,7 +510,20 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     if (!target) return;
 
     const nextStatus = target.status === 'done' ? 'todo' : 'done';
-    const nextTasks = state.tasks.map((t) =>
+    if (nextStatus === 'done') {
+      // Flush and stop focus timer if it was running for this task
+      notifyTaskFinalized(taskId, true);
+    }
+
+    const latest = get();
+    const undoSnapshot: UndoEntry = {
+      label: nextStatus === 'done' ? `完成「${target.title}」` : `恢复「${target.title}」`,
+      tasks: structuredClone(latest.tasks),
+      dayPlans: structuredClone(latest.dayPlans),
+      reviews: structuredClone(latest.reviews),
+    };
+
+    const nextTasks = latest.tasks.map((t) =>
       t.id === taskId
         ? {
             ...t,
@@ -308,19 +533,18 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         : t
     );
 
-    const nextDayPlans = { ...state.dayPlans };
+    const nextDayPlans = { ...latest.dayPlans };
     if (nextStatus === 'done' && target.plannedDate) {
       const plan = nextDayPlans[target.plannedDate];
       if (plan && plan.activeTaskId === taskId) {
-        // Automatically focus the next remaining core task, then optional task
-        const remaining = nextTasks
-          .filter(
+        const remaining = sortTasksByOrder(
+          nextTasks.filter(
             (t) =>
               t.bucket === 'planned' &&
               t.plannedDate === target.plannedDate &&
               t.status === 'todo'
           )
-          .sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'core' ? -1 : 1));
+        ).sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'core' ? -1 : 1));
         nextDayPlans[target.plannedDate] = {
           ...plan,
           activeTaskId: remaining[0]?.id ?? null,
@@ -328,20 +552,65 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       }
     }
 
-    set({ tasks: nextTasks, dayPlans: nextDayPlans });
+    const nextReviews = syncClosedReviewIfNeeded(
+      latest.reviews,
+      nextDayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+
+    set({
+      tasks: nextTasks,
+      dayPlans: nextDayPlans,
+      reviews: nextReviews,
+      lastUndo: undoSnapshot,
+    });
     persistState(get());
   },
 
   deleteTask: (taskId) => {
     const state = get();
-    const nextTasks = state.tasks.filter((t) => t.id !== taskId);
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    notifyTaskFinalized(taskId, false);
+    const latest = get();
+
+    const undoSnapshot: UndoEntry = {
+      label: `删除「${target.title}」`,
+      tasks: structuredClone(latest.tasks),
+      dayPlans: structuredClone(latest.dayPlans),
+      reviews: structuredClone(latest.reviews),
+    };
+
+    const nextTasks = latest.tasks.filter((t) => t.id !== taskId);
     const nextDayPlans: Record<string, DayPlan> = {};
-    for (const [date, plan] of Object.entries(state.dayPlans)) {
+    for (const [date, plan] of Object.entries(latest.dayPlans)) {
       nextDayPlans[date] =
         plan.activeTaskId === taskId ? { ...plan, activeTaskId: null } : plan;
     }
-    set({ tasks: nextTasks, dayPlans: nextDayPlans });
+
+    const nextReviews = syncClosedReviewIfNeeded(
+      latest.reviews,
+      nextDayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+
+    set({
+      tasks: nextTasks,
+      dayPlans: nextDayPlans,
+      reviews: nextReviews,
+      lastUndo: undoSnapshot,
+    });
     persistState(get());
+
+    get().pushToast(`已删除「${target.title}」`, 'info', {
+      label: '撤销',
+      onClick: () => {
+        get().undo();
+      },
+    });
   },
 
   moveTaskToDate: (taskId, dateKey, preferredTier = 'optional') => {
@@ -363,19 +632,31 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       activeTaskId: plan.activeTaskId ?? taskId,
     };
 
+    const nextTasks = state.tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            bucket: 'planned' as const,
+            plannedDate: dateKey,
+            tier: preferredTier,
+            sortOrder: nextSortOrder(state.tasks),
+            status: t.status === 'dropped' ? ('todo' as const) : t.status,
+          }
+        : t
+    );
+
+    let nextReviews = syncClosedReviewIfNeeded(
+      state.reviews,
+      nextDayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+    nextReviews = syncClosedReviewIfNeeded(nextReviews, nextDayPlans, nextTasks, dateKey);
+
     set({
-      tasks: state.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              bucket: 'planned',
-              plannedDate: dateKey,
-              tier: preferredTier,
-              status: t.status === 'dropped' ? 'todo' : t.status,
-            }
-          : t
-      ),
+      tasks: nextTasks,
       dayPlans: nextDayPlans,
+      reviews: nextReviews,
     });
     persistState(get());
     return { ok: true };
@@ -383,19 +664,32 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
 
   moveTaskToInbox: (taskId) => {
     const state = get();
-    set({
-      tasks: state.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              bucket: 'inbox',
-              plannedDate: null,
-              tier: 'optional',
-              status: 'todo',
-            }
-          : t
-      ),
-    });
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    notifyTaskFinalized(taskId, true);
+    const latest = get();
+
+    const nextTasks = latest.tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            bucket: 'inbox' as const,
+            plannedDate: null,
+            tier: 'optional' as const,
+            status: 'todo' as const,
+          }
+        : t
+    );
+
+    const nextReviews = syncClosedReviewIfNeeded(
+      latest.reviews,
+      latest.dayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+
+    set({ tasks: nextTasks, reviews: nextReviews });
     persistState(get());
   },
 
@@ -485,62 +779,121 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
 
   addActualMinutes: (taskId, deltaMinutes) => {
     if (deltaMinutes <= 0) return;
-    set((state) => ({
-      tasks: state.tasks.map((t) =>
+    set((state) => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      const nextTasks = state.tasks.map((t) =>
         t.id === taskId
           ? { ...t, actualMinutes: Math.max(0, t.actualMinutes + deltaMinutes) }
           : t
-      ),
+      );
+      const nextReviews = syncClosedReviewIfNeeded(
+        state.reviews,
+        state.dayPlans,
+        nextTasks,
+        target?.plannedDate
+      );
+      return { tasks: nextTasks, reviews: nextReviews };
+    });
+    persistState(get());
+  },
+
+  addRoutine: (input) => {
+    const title = input.title.trim();
+    if (!title) return { ok: false, reason: 'INVALID' };
+    const routine: RoutineTemplate = {
+      id: createId('rtn'),
+      title,
+      estimatedMinutes: Math.max(5, Math.min(480, Math.round(input.estimatedMinutes))),
+      defaultTier: input.defaultTier ?? 'optional',
+      createdAt: new Date().toISOString(),
+    };
+    set((state) => ({
+      routines: [...state.routines, routine],
+    }));
+    persistState(get());
+    return { ok: true, data: routine };
+  },
+
+  deleteRoutine: (routineId) => {
+    set((state) => ({
+      routines: state.routines.filter((r) => r.id !== routineId),
     }));
     persistState(get());
   },
 
-  completeShutdown: ({ date, decisions, reasons, note }) => {
+  applyRoutineToDate: (routineId, dateKey, overrideTier) => {
     const state = get();
-    const nextDayKey = addDays(date, 1);
+    const routine = state.routines.find((r) => r.id === routineId);
+    if (!routine) return { ok: false, reason: 'NOT_FOUND' };
+    return get().addTask({
+      title: routine.title,
+      bucket: 'planned',
+      plannedDate: dateKey,
+      tier: overrideTier ?? routine.defaultTier,
+      estimatedMinutes: routine.estimatedMinutes,
+    });
+  },
 
-    const dayTasks = state.tasks.filter(
-      (t) => t.bucket === 'planned' && t.plannedDate === date && t.status !== 'dropped'
-    );
-    const plannedMinutes = dayTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
-    const completedTasks = dayTasks.filter((t) => t.status === 'done');
-    const completedMinutes = completedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
-    const coreTasks = dayTasks.filter((t) => t.tier === 'core');
-    const coreCompleted = coreTasks.filter((t) => t.status === 'done');
-
-    const review: DayReview = {
-      date,
-      plannedMinutes,
-      completedMinutes,
-      plannedCount: dayTasks.length,
-      completedCount: completedTasks.length,
-      corePlannedCount: coreTasks.length,
-      coreCompletedCount: coreCompleted.length,
+  completeShutdown: ({ date, decisions, reasons, note }) => {
+    const reviews = get().completeMultiDayShutdown({
+      dates: [date],
+      targetDate: addDays(date, 1),
+      decisions,
       reasons,
-      note: note.trim(),
-      closedAt: new Date().toISOString(),
-    };
+      note,
+    });
+    return reviews[0];
+  },
 
-    // Track how many core tasks already exist in tomorrow so moved tasks never violate MAX_CORE_TASKS
-    let tomorrowCoreCount = countCoreTasksForDate(state.tasks, nextDayKey);
+  completeMultiDayShutdown: ({ dates, targetDate, decisions, reasons, note }) => {
+    const state = get();
+    const dateSet = new Set(dates);
+    const sortedDates = [...dateSet].sort();
+    const closedAt = new Date().toISOString();
 
-    const nextTasks = state.tasks.map((t) => {
-      if (t.bucket !== 'planned' || t.plannedDate !== date || t.status !== 'todo') {
+    // Stop any running timer on tasks being triaged
+    for (const t of state.tasks) {
+      if (t.bucket === 'planned' && t.plannedDate && dateSet.has(t.plannedDate) && t.status === 'todo') {
+        notifyTaskFinalized(t.id, true);
+      }
+    }
+
+    const latest = get();
+    const generatedReviews: DayReview[] = sortedDates.map((d) => {
+      const metrics = buildReviewMetricsForDate(latest.tasks, d);
+      return {
+        date: d,
+        ...metrics,
+        reasons,
+        note: note.trim(),
+        closedAt,
+      };
+    });
+
+    let targetCoreCount = countCoreTasksForDate(latest.tasks, targetDate);
+
+    const nextTasks = latest.tasks.map((t) => {
+      if (
+        t.bucket !== 'planned' ||
+        !t.plannedDate ||
+        !dateSet.has(t.plannedDate) ||
+        t.status !== 'todo'
+      ) {
         return t;
       }
       const decision = decisions[t.id] ?? 'move_tomorrow';
       if (decision === 'move_tomorrow') {
         let nextTier: TaskTier = t.tier;
         if (nextTier === 'core') {
-          if (tomorrowCoreCount < MAX_CORE_TASKS) {
-            tomorrowCoreCount += 1;
+          if (targetCoreCount < MAX_CORE_TASKS) {
+            targetCoreCount += 1;
           } else {
             nextTier = 'optional';
           }
         }
         return {
           ...t,
-          plannedDate: nextDayKey,
+          plannedDate: targetDate,
           tier: nextTier,
           postponedCount: t.postponedCount + 1,
         };
@@ -559,28 +912,30 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       };
     });
 
-    const nextDayPlans = { ...state.dayPlans };
-    const closedPlan = ensureDayPlan(
-      nextDayPlans,
-      date,
-      state.settings.defaultBudgetMinutes
-    );
-    nextDayPlans[date] = {
-      ...closedPlan,
-      closedOut: true,
-      activeTaskId: null,
-    };
-
-    if (!nextDayPlans[nextDayKey]) {
-      nextDayPlans[nextDayKey] = ensureDayPlan(
+    const nextDayPlans = { ...latest.dayPlans };
+    for (const d of sortedDates) {
+      const closedPlan = ensureDayPlan(
         nextDayPlans,
-        nextDayKey,
-        state.settings.defaultBudgetMinutes
+        d,
+        latest.settings.defaultBudgetMinutes
+      );
+      nextDayPlans[d] = {
+        ...closedPlan,
+        closedOut: true,
+        activeTaskId: null,
+      };
+    }
+
+    if (!nextDayPlans[targetDate]) {
+      nextDayPlans[targetDate] = ensureDayPlan(
+        nextDayPlans,
+        targetDate,
+        latest.settings.defaultBudgetMinutes
       );
     }
 
-    const filteredReviews = state.reviews.filter((r) => r.date !== date);
-    const nextReviews = [...filteredReviews, review].sort((a, b) =>
+    const filteredReviews = latest.reviews.filter((r) => !dateSet.has(r.date));
+    const nextReviews = [...filteredReviews, ...generatedReviews].sort((a, b) =>
       a.date.localeCompare(b.date)
     );
 
@@ -590,10 +945,10 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       reviews: nextReviews,
     });
     persistState(get());
-    return review;
+    return generatedReviews;
   },
 
-  getUnclosedPastDate: (todayKey = getLocalDateKey()) => {
+  getUnclosedPastDates: (todayKey = getLocalDateKey()) => {
     const state = get();
     const candidateDates = new Set<string>();
     for (const task of state.tasks) {
@@ -609,8 +964,26 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         }
       }
     }
-    const sorted = Array.from(candidateDates).sort();
+    return Array.from(candidateDates).sort();
+  },
+
+  getUnclosedPastDate: (todayKey = getLocalDateKey()) => {
+    const sorted = get().getUnclosedPastDates(todayKey);
     return sorted.length > 0 ? sorted[sorted.length - 1] : null;
+  },
+
+  undo: () => {
+    const entry = get().lastUndo;
+    if (!entry) return false;
+    set({
+      tasks: entry.tasks,
+      dayPlans: entry.dayPlans,
+      reviews: entry.reviews,
+      lastUndo: null,
+    });
+    persistState(get());
+    get().pushToast(`已撤销：${entry.label}`, 'info');
+    return true;
   },
 
   updateSettings: (patch) => {
@@ -623,21 +996,33 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   loadDemoData: () => {
     const demo = buildDemoPlanData();
     const currentTheme = get().settings.theme;
+    const currentBackupDir = get().settings.autoBackupDir ?? null;
     set({
       ...demo,
-      settings: { ...demo.settings, theme: currentTheme },
+      settings: {
+        ...demo.settings,
+        theme: currentTheme,
+        autoBackupDir: currentBackupDir,
+      },
       hydrated: true,
+      lastUndo: null,
     });
     persistState(get());
   },
 
   clearAllData: async () => {
     const currentTheme = get().settings.theme;
+    const currentBackupDir = get().settings.autoBackupDir ?? null;
     const blank = createInitialPlanData();
     set({
       ...blank,
-      settings: { ...blank.settings, theme: currentTheme },
+      settings: {
+        ...blank.settings,
+        theme: currentTheme,
+        autoBackupDir: currentBackupDir,
+      },
       hydrated: true,
+      lastUndo: null,
     });
     await activeRepository.clear();
   },
@@ -647,24 +1032,26 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   importJson: (rawJson) => {
     const parsed = parseBackup(rawJson);
     set({
-      tasks: parsed.tasks,
+      tasks: normalizeSortOrder(parsed.tasks),
       dayPlans: parsed.dayPlans,
       reviews: parsed.reviews,
+      routines: parsed.routines,
       settings: parsed.settings,
       hydrated: true,
+      lastUndo: null,
     });
     persistState(get());
   },
 
-  pushToast: (message, tone = 'info') => {
+  pushToast: (message, tone = 'info', action) => {
     const id = createId('toast');
     set((state) => ({
-      toasts: [...state.toasts.slice(-3), { id, message, tone }],
+      toasts: [...state.toasts.slice(-3), { id, message, tone, action }],
     }));
     if (typeof window !== 'undefined') {
       window.setTimeout(() => {
         get().dismissToast(id);
-      }, 4200);
+      }, action ? 5500 : 4200);
     }
   },
 

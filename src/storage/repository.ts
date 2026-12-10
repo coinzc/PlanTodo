@@ -46,6 +46,7 @@ export function parseBackup(rawJson: string): PlanData {
       ? candidate.dayPlans
       : {};
   const reviews = Array.isArray(candidate.reviews) ? candidate.reviews : [];
+  const routines = Array.isArray(candidate.routines) ? candidate.routines : [];
   const settings = {
     ...DEFAULT_SETTINGS,
     ...(candidate.settings && typeof candidate.settings === 'object'
@@ -57,6 +58,7 @@ export function parseBackup(rawJson: string): PlanData {
     tasks: candidate.tasks,
     dayPlans,
     reviews,
+    routines,
     settings,
   };
 }

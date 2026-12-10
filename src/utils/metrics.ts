@@ -8,6 +8,7 @@ export interface BudgetSummary {
   optionalMinutes: number;
   totalMinutes: number;
   completedMinutes: number;
+  effectiveCompletedMinutes: number; // Includes partial credit from focus time & subtasks
   budgetMinutes: number;
   remainingMinutes: number; // negative when overloaded
   usagePercent: number;
@@ -15,6 +16,33 @@ export interface BudgetSummary {
   totalCount: number;
   completedCount: number;
   status: BudgetStatus;
+}
+
+/**
+ * Computes effective progress minutes for a day:
+ * - Completed tasks count 100% of their estimatedMinutes
+ * - In-progress tasks earn partial credit (capped at 90% of estimatedMinutes so 100% requires checking off)
+ *   based on max(logged actualMinutes, completed subtask proportion * estimatedMinutes).
+ */
+export function getEffectiveCompletedMinutes(dayTasks: Task[]): number {
+  let total = 0;
+  for (const task of dayTasks) {
+    if (task.status === 'dropped') continue;
+    if (task.status === 'done') {
+      total += task.estimatedMinutes;
+      continue;
+    }
+    const subRatio =
+      task.subtasks.length > 0
+        ? task.subtasks.filter((s) => s.done).length / task.subtasks.length
+        : 0;
+    const subtaskMinutes = Math.round(subRatio * task.estimatedMinutes);
+    const partial = Math.max(task.actualMinutes, subtaskMinutes);
+    if (partial > 0) {
+      total += Math.min(Math.round(task.estimatedMinutes * 0.9), partial);
+    }
+  }
+  return total;
 }
 
 export function getDayBudgetSummary(
@@ -30,6 +58,7 @@ export function getDayBudgetSummary(
   const totalMinutes = coreMinutes + optionalMinutes;
   const completedTasks = activeTasks.filter((t) => t.status === 'done');
   const completedMinutes = completedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+  const effectiveCompletedMinutes = getEffectiveCompletedMinutes(activeTasks);
 
   const safeBudget = Math.max(30, budgetMinutes);
   const usagePercent = Math.round((totalMinutes / safeBudget) * 100);
@@ -47,6 +76,7 @@ export function getDayBudgetSummary(
     optionalMinutes,
     totalMinutes,
     completedMinutes,
+    effectiveCompletedMinutes,
     budgetMinutes: safeBudget,
     remainingMinutes,
     usagePercent,
@@ -145,7 +175,9 @@ export interface ReviewInsights {
   averageCoreRate: number; // 0..100
   avgPlannedMinutes: number;
   avgCompletedMinutes: number;
+  avgActualMinutes: number | null; // Average logged focus minutes on completed tasks
   estimationBiasPercent: number; // e.g. +35 means planned 35% more than finished
+  effortAccuracyBiasPercent: number | null; // e.g. +18 means actual logged effort was 18% longer than estimated
   recommendedBudgetMinutes: number | null;
   topReasons: Array<{ reason: UnfinishedReason; count: number }>;
   dailySeries: Array<{
@@ -206,7 +238,9 @@ export function computeReviewInsights(
       averageCoreRate: 0,
       avgPlannedMinutes: 0,
       avgCompletedMinutes: 0,
+      avgActualMinutes: null,
       estimationBiasPercent: 0,
+      effortAccuracyBiasPercent: null,
       recommendedBudgetMinutes: null,
       topReasons: [],
       dailySeries,
@@ -236,10 +270,26 @@ export function computeReviewInsights(
         ? 100
         : 0;
 
+  // Real logged effort accuracy (actualCompletedMinutes vs completedMinutes)
+  const withActual = inWindow.filter(
+    (r) => typeof r.actualCompletedMinutes === 'number' && r.actualCompletedMinutes > 0 && r.completedMinutes > 0
+  );
+  let avgActualMinutes: number | null = null;
+  let effortAccuracyBiasPercent: number | null = null;
+  if (withActual.length > 0) {
+    const sumActual = withActual.reduce((s, r) => s + (r.actualCompletedMinutes ?? 0), 0);
+    const sumEstCompleted = withActual.reduce((s, r) => s + r.completedMinutes, 0);
+    avgActualMinutes = Math.round(sumActual / withActual.length);
+    effortAccuracyBiasPercent = Math.round(
+      ((sumActual - sumEstCompleted) / sumEstCompleted) * 100
+    );
+  }
+
   // Round recommended budget to nearest 30 minutes, bounded [120, 600]
-  const rawRec = Math.round((avgCompletedMinutes * 1.1) / 30) * 30;
+  const baselineForRec = avgActualMinutes ?? avgCompletedMinutes;
+  const rawRec = Math.round((baselineForRec * 1.1) / 30) * 30;
   const recommendedBudgetMinutes =
-    avgCompletedMinutes > 0 ? Math.max(120, Math.min(600, rawRec)) : null;
+    baselineForRec > 0 ? Math.max(120, Math.min(600, rawRec)) : null;
 
   const reasonCounts = new Map<UnfinishedReason, number>();
   for (const rev of inWindow) {
@@ -259,7 +309,9 @@ export function computeReviewInsights(
     averageCoreRate,
     avgPlannedMinutes,
     avgCompletedMinutes,
+    avgActualMinutes,
     estimationBiasPercent,
+    effortAccuracyBiasPercent,
     recommendedBudgetMinutes,
     topReasons,
     dailySeries,
