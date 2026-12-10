@@ -130,6 +130,37 @@
   }
 }
 
+@keyframes clock-flip-top {
+  0% {
+    transform: rotateX(0deg);
+  }
+  100% {
+    transform: rotateX(-90deg);
+  }
+}
+
+@keyframes clock-flip-bottom {
+  0% {
+    transform: rotateX(90deg);
+  }
+  100% {
+    transform: rotateX(0deg);
+  }
+}
+
+.flip-top-anim {
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+  animation: clock-flip-top 210ms cubic-bezier(0.37, 0.01, 0.94, 0.35) forwards;
+}
+
+.flip-bottom-anim {
+  transform-origin: 50% 0%;
+  backface-visibility: hidden;
+  transform: rotateX(90deg);
+  animation: clock-flip-bottom 210ms cubic-bezier(0.15, 0.45, 0.28, 1) 210ms forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
