@@ -75,12 +75,17 @@ export function FullscreenClockOverlay({
     return () => window.clearTimeout(hintTimer);
   }, [open, initialMode, updatePrefs]);
 
-  // 1-second crisp wall-clock ticker while open
+  // 1-second crisp wall-clock ticker + lock body scroll while open
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     setNow(new Date());
     const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.clearInterval(id);
+    };
   }, [open]);
 
   // Screen Wake Lock (prevent display sleep while clock is open)
@@ -496,7 +501,7 @@ export function FullscreenClockOverlay({
 
             {openMenu === 'theme' && (
               <div
-                className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 grid w-64 grid-cols-3 gap-1.5 rounded-xl p-2 shadow-xl"
+                className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 grid w-[300px] grid-cols-3 gap-1.5 rounded-xl p-2 shadow-xl"
                 style={{
                   backgroundColor: theme.cardBg,
                   border: `1px solid ${theme.border}`,
@@ -512,7 +517,7 @@ export function FullscreenClockOverlay({
                         updatePrefs({ themeId: item.id as ClockThemeId });
                         setOpenMenu(null);
                       }}
-                      className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[11px] cursor-pointer"
+                      className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[11px] whitespace-nowrap cursor-pointer"
                       style={{
                         backgroundColor: selected ? theme.bg : 'transparent',
                         color: theme.fg,
@@ -528,7 +533,7 @@ export function FullscreenClockOverlay({
                           border: `1px solid ${theme.border}`,
                         }}
                       />
-                      <span className="truncate">{item.label}</span>
+                      <span>{item.label}</span>
                     </button>
                   );
                 })}
