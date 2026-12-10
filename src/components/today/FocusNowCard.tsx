@@ -1,6 +1,10 @@
-import { Check, ChevronDown, Pause, Play, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Pause, Play, RotateCcw, Star } from 'lucide-react';
 import type { Task } from '@/types/domain';
-import { useFocusTimerStore } from '@/hooks/useFocusTimer';
+import {
+  getRemainingEstimateMinutes,
+  useFocusTimerStore,
+} from '@/hooks/useFocusTimer';
 import { formatHM, formatSecondsClock } from '@/utils/date';
 
 interface FocusNowCardProps {
@@ -29,6 +33,30 @@ export function FocusNowCard({
   const setMode = useFocusTimerStore((s) => s.setMode);
   const flushRecordedMinutes = useFocusTimerStore((s) => s.flushRecordedMinutes);
 
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        switcherRef.current &&
+        !switcherRef.current.contains(e.target as Node)
+      ) {
+        setSwitcherOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSwitcherOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [switcherOpen]);
+
   if (!task) {
     return (
       <section className="mt-6 rounded-lg bg-sunken px-6 py-5" aria-label="此刻专注">
@@ -41,25 +69,26 @@ export function FocusNowCard({
     );
   }
 
+  const remainingEstMinutes = getRemainingEstimateMinutes(task);
   const isSameTimerTask = timerTaskId === task.id;
   const displaySeconds = isSameTimerTask
     ? mode === 'countdown'
       ? Math.max(0, targetSeconds - elapsedSeconds)
       : elapsedSeconds
     : mode === 'countdown'
-      ? Math.min(task.estimatedMinutes, 60) * 60
+      ? remainingEstMinutes * 60
       : 0;
 
   const isRunningThisTask = running && isSameTimerTask;
   const isPomodoroSelected =
-    mode === 'countdown' && targetSeconds === 25 * 60;
+    mode === 'countdown' && targetSeconds === 25 * 60 && remainingEstMinutes !== 25;
   const isCountdownSelected = mode === 'countdown' && !isPomodoroSelected;
 
   const handleTogglePlay = () => {
     if (!isSameTimerTask) {
-      startForTask(task.id, Math.min(task.estimatedMinutes, 60), mode);
+      startForTask(task.id, remainingEstMinutes, mode);
     } else {
-      toggleRun(task.id, Math.min(task.estimatedMinutes, 60));
+      toggleRun(task.id, remainingEstMinutes);
     }
   };
 
@@ -85,14 +114,14 @@ export function FocusNowCard({
         <div className="flex items-center gap-3 text-xs">
           <button
             type="button"
-            onClick={() => setMode('countdown', Math.min(task.estimatedMinutes, 60))}
+            onClick={() => setMode('countdown', remainingEstMinutes)}
             className={`pb-0.5 transition-colors cursor-pointer ${
               isCountdownSelected
                 ? 'text-ink border-b border-ink'
                 : 'text-ink-3 hover:text-ink-2'
             }`}
           >
-            倒计时
+            剩余倒计时
           </button>
           <button
             type="button"
@@ -119,7 +148,7 @@ export function FocusNowCard({
         </div>
       </div>
 
-      {/* Middle Row: Title & 44px Monospace Clock */}
+      {/* Middle Row: Title & 44px Soft Tabular Clock */}
       <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
         <div className="min-w-0 flex-1">
           <h2 className="text-[20px] font-semibold leading-snug text-ink">
@@ -203,23 +232,65 @@ export function FocusNowCard({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {/* Custom Ledger Task Switcher */}
           {remainingTasks.length > 1 && (
-            <div className="relative inline-flex items-center">
-              <select
-                aria-label="切换专注任务"
-                value={task.id}
-                onChange={(e) => onSelectTask(e.target.value)}
-                className="appearance-none bg-transparent text-[13px] text-ink-2 hover:text-ink max-w-44 truncate pr-5 py-1 cursor-pointer outline-none"
+            <div ref={switcherRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={switcherOpen}
+                onClick={() => setSwitcherOpen((prev) => !prev)}
+                className="btn btn-ghost text-ink-2"
               >
-                {remainingTasks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.tier === 'core' ? '★ ' : ''}
-                    {t.title}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-0.5 h-3.5 w-3.5 text-ink-3" />
+                <span>切换任务</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-ink-3 transition-transform ${
+                    switcherOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {switcherOpen && (
+                <div
+                  role="listbox"
+                  aria-label="切换专注任务"
+                  className="absolute right-0 bottom-full mb-1.5 z-30 w-72 rounded-lg border border-rule bg-canvas py-1 shadow-lg"
+                >
+                  {remainingTasks.map((t) => {
+                    const active = t.id === task.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          onSelectTask(t.id);
+                          setSwitcherOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-sunken text-ink font-medium'
+                            : 'text-ink-2 hover:bg-sunken hover:text-ink'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3 w-3 shrink-0 ${
+                            t.tier === 'core'
+                              ? 'fill-current text-accent'
+                              : 'text-transparent'
+                          }`}
+                        />
+                        <span className="flex-1 truncate">{t.title}</span>
+                        <span className="num text-xs text-ink-3 shrink-0">
+                          {formatHM(t.estimatedMinutes)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

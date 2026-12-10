@@ -13,6 +13,7 @@ const BUDGET_STEP = 30;
 
 export function CapacityBar({ summary, onChangeBudget }: CapacityBarProps) {
   const isOver = summary.status === 'overloaded';
+  const isNear = summary.status === 'near_limit';
 
   const coreWidth = Math.min(
     100,
@@ -22,6 +23,7 @@ export function CapacityBar({ summary, onChangeBudget }: CapacityBarProps) {
     Math.max(0, 100 - coreWidth),
     Math.round((summary.optionalMinutes / summary.budgetMinutes) * 100)
   );
+  const remainingWidth = Math.max(0, 100 - coreWidth - optionalWidth);
 
   const decrease = () =>
     onChangeBudget(Math.max(MIN_BUDGET, summary.budgetMinutes - BUDGET_STEP));
@@ -45,12 +47,18 @@ export function CapacityBar({ summary, onChangeBudget }: CapacityBarProps) {
           </span>
           <span
             className={`num ml-2 text-xs ${
-              isOver ? 'text-danger' : 'text-ink-3'
+              isOver
+                ? 'text-danger'
+                : isNear
+                  ? 'text-ink-2 font-medium'
+                  : 'text-ink-3'
             }`}
           >
             {isOver
               ? `超出 ${formatHM(Math.abs(summary.remainingMinutes))}`
-              : `余 ${formatHM(summary.remainingMinutes)}`}
+              : isNear
+                ? `缓冲偏紧 · 余 ${formatHM(summary.remainingMinutes)}`
+                : `余 ${formatHM(summary.remainingMinutes)}`}
           </span>
         </div>
 
@@ -81,7 +89,7 @@ export function CapacityBar({ summary, onChangeBudget }: CapacityBarProps) {
         </div>
       </div>
 
-      {/* Segmented Capacity Bar */}
+      {/* Segmented Capacity Bar (with subtle hatched buffer exhaustion on 85%-100%) */}
       <div className="mt-2 h-1.5 w-full rounded-full bg-rule overflow-hidden flex">
         <div
           className={`h-full transition-all duration-300 ${
@@ -97,6 +105,13 @@ export function CapacityBar({ summary, onChangeBudget }: CapacityBarProps) {
           style={{ width: `${optionalWidth}%` }}
           title={`备选：${formatHM(summary.optionalMinutes)}`}
         />
+        {isNear && remainingWidth > 0 && (
+          <div
+            className="hatch h-full transition-all duration-300"
+            style={{ width: `${remainingWidth}%` }}
+            title={`剩余缓冲：${formatHM(summary.remainingMinutes)}`}
+          />
+        )}
       </div>
 
       {isOver && (

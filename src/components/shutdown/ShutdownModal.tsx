@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, CornerDownRight, X } from 'lucide-react';
 import {
   UNFINISHED_REASON_LABELS,
   type ShutdownDecision,
   type UnfinishedReason,
 } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
-import { formatFriendlyDate, formatHM } from '@/utils/date';
+import {
+  addDays,
+  formatFriendlyDate,
+  formatHM,
+  getLocalDateKey,
+} from '@/utils/date';
 import { Dialog } from '@/components/shared/Dialog';
 
 interface ShutdownModalProps {
   open: boolean;
-  dateKey: string;
+  dates: string[];
   onClose: () => void;
-  onFinishedGoTomorrow: () => void;
+  onFinished: (wentToToday: boolean) => void;
 }
 
 const ALL_REASONS: UnfinishedReason[] = [
@@ -23,36 +28,46 @@ const ALL_REASONS: UnfinishedReason[] = [
   'priority_shift',
 ];
 
-const DECISION_OPTIONS: Array<{ value: ShutdownDecision; label: string }> = [
-  { value: 'move_tomorrow', label: '明天' },
-  { value: 'to_inbox', label: '收集箱' },
-  { value: 'drop', label: '放弃' },
-];
-
 export function ShutdownModal({
   open,
-  dateKey,
+  dates,
   onClose,
-  onFinishedGoTomorrow,
+  onFinished,
 }: ShutdownModalProps) {
   const tasks = usePlanStore((s) => s.tasks);
-  const completeShutdown = usePlanStore((s) => s.completeShutdown);
+  const settings = usePlanStore((s) => s.settings);
+  const addSubtask = usePlanStore((s) => s.addSubtask);
+  const completeMultiDayShutdown = usePlanStore((s) => s.completeMultiDayShutdown);
+  const exportJson = usePlanStore((s) => s.exportJson);
   const pushToast = usePlanStore((s) => s.pushToast);
+
+  const todayKey = getLocalDateKey();
+  const sortedDates = useMemo(() => [...new Set(dates)].sort(), [dates]);
+  const isCatchupPast =
+    sortedDates.length > 0 && sortedDates[sortedDates.length - 1] < todayKey;
+  const targetDate = isCatchupPast
+    ? todayKey
+    : addDays(sortedDates[sortedDates.length - 1] ?? todayKey, 1);
+  const moveLabel = isCatchupPast ? '今天' : '明天';
 
   const [step, setStep] = useState<1 | 2>(1);
   const [decisions, setDecisions] = useState<Record<string, ShutdownDecision>>({});
   const [reasons, setReasons] = useState<UnfinishedReason[]>([]);
   const [note, setNote] = useState('');
+  const [breakdownDrafts, setBreakdownDrafts] = useState<Record<string, string>>({});
+
+  const dateSet = useMemo(() => new Set(sortedDates), [sortedDates]);
 
   const dayTasks = useMemo(
     () =>
       tasks.filter(
         (t) =>
           t.bucket === 'planned' &&
-          t.plannedDate === dateKey &&
+          t.plannedDate &&
+          dateSet.has(t.plannedDate) &&
           t.status !== 'dropped'
       ),
-    [tasks, dateKey]
+    [tasks, dateSet]
   );
 
   const completedTasks = dayTasks.filter((t) => t.status === 'done');
@@ -72,8 +87,9 @@ export function ShutdownModal({
       setDecisions({});
       setReasons([]);
       setNote('');
+      setBreakdownDrafts({});
     }
-  }, [open, dateKey]);
+  }, [open, sortedDates]);
 
   const allDecided = unfinishedTasks.every((t) => Boolean(decisions[t.id]));
 
@@ -89,39 +105,77 @@ export function ShutdownModal({
     setDecisions((prev) => ({ ...prev, [taskId]: decision }));
   };
 
-  const handleSubmit = () => {
-    completeShutdown({
-      date: dateKey,
+  const handleQuickBreakdown = (taskId: string) => {
+    const text = (breakdownDrafts[taskId] ?? '').trim();
+    if (!text) return;
+    addSubtask(taskId, text);
+    setBreakdownDrafts((prev) => ({ ...prev, [taskId]: '' }));
+    pushToast('已拆出第一步子任务', 'info');
+  };
+
+  const handleSubmit = async () => {
+    completeMultiDayShutdown({
+      dates: sortedDates,
+      targetDate,
       decisions,
       reasons,
       note,
     });
+
+    // Silent local-folder auto-backup in Electron desktop mode if configured
+    if (settings.autoBackupDir && window.planDesktop?.writeAutoBackup) {
+      const json = exportJson();
+      const backupRes = await window.planDesktop.writeAutoBackup(
+        settings.autoBackupDir,
+        json,
+        sortedDates[sortedDates.length - 1] ?? todayKey
+      );
+      if (!backupRes.ok) {
+        pushToast(`自动备份失败：${backupRes.error ?? '请检查目录权限'}`, 'warn');
+      }
+    }
+
     const movedCount = Object.values(decisions).filter(
       (d) => d === 'move_tomorrow'
     ).length;
     pushToast(
       movedCount > 0
-        ? `今日收尾完成，${movedCount} 项任务已移入明日并计入预算。`
-        : '今日收尾完成，现在轻装规划明天吧！',
+        ? `收尾完成，${movedCount} 项已移入${moveLabel}并计入预算。`
+        : `收尾完成，轻装进入${moveLabel}！`,
       'success'
     );
-    onFinishedGoTomorrow();
+    onFinished(isCatchupPast);
   };
 
-  const dateShort = dateKey.slice(5).replace('-', '.');
-  const weekday = formatFriendlyDate(dateKey).split(' · ')[1] ?? '';
+  const primaryDate = sortedDates[sortedDates.length - 1] ?? todayKey;
+  const dateShort = primaryDate.slice(5).replace('-', '.');
+  const weekday = formatFriendlyDate(primaryDate).split(' · ')[1] ?? '';
+
+  const decisionOptions: Array<{ value: ShutdownDecision; label: string }> = [
+    { value: 'move_tomorrow', label: moveLabel },
+    { value: 'to_inbox', label: '收集箱' },
+    { value: 'drop', label: '放弃' },
+  ];
 
   return (
     <Dialog open={open} onClose={onClose} labelledBy="shutdown-title" width={560}>
       {/* Top Bar */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="num text-xs text-ink-3">晚间收尾 · {step}/2</p>
+          <p className="num text-xs text-ink-3">
+            {sortedDates.length > 1
+              ? `合并收尾（${sortedDates.length} 天）· ${step}/2`
+              : `晚间收尾 · ${step}/2`}
+          </p>
           <h2 id="shutdown-title" className="mt-1 flex items-baseline gap-2">
             <span className="num text-[28px] font-light leading-none text-ink">
-              {dateShort}
+              {sortedDates.length > 1
+                ? `${sortedDates[0].slice(5).replace('-', '.')} – ${dateShort}`
+                : dateShort}
             </span>
-            <span className="text-[13px] text-ink-2">{weekday}</span>
+            {sortedDates.length === 1 && (
+              <span className="text-[13px] text-ink-2">{weekday}</span>
+            )}
           </h2>
         </div>
 
@@ -188,7 +242,7 @@ export function ShutdownModal({
             <p className="text-xs text-ink-3">
               {unfinishedTasks.length > 0
                 ? `还有 ${unfinishedTasks.length} 项未完成，下一步请逐条表决去向。`
-                : '今天所有条目都已完成。'}
+                : '所有条目都已完成。'}
             </p>
             <button
               type="button"
@@ -201,7 +255,7 @@ export function ShutdownModal({
         </div>
       )}
 
-      {/* Step 2: Deliberate Triage + Quick Reflection */}
+      {/* Step 2: Deliberate Triage + Anti-Procrastination 3x Breakdown Nudge */}
       {step === 2 && (
         <div className="mt-5 space-y-5">
           {unfinishedTasks.length > 0 ? (
@@ -212,23 +266,27 @@ export function ShutdownModal({
               <div className="border-t border-rule">
                 {unfinishedTasks.map((task) => {
                   const selected = decisions[task.id];
+                  const willBeThirdOrMore =
+                    selected === 'move_tomorrow' && task.postponedCount >= 2;
+
                   return (
-                    <div
-                      key={task.id}
-                      className="py-3 border-b border-rule"
-                    >
+                    <div key={task.id} className="py-3 border-b border-rule">
                       <div className="flex items-baseline justify-between gap-3">
                         <span className="text-[14px] text-ink truncate">
                           {task.title}
                         </span>
                         <span className="num text-xs text-ink-3 shrink-0">
+                          {sortedDates.length > 1 && task.plannedDate
+                            ? `${task.plannedDate.slice(5).replace('-', '.')} · `
+                            : ''}
                           {formatHM(task.estimatedMinutes)}
-                          {task.postponedCount > 0 && ` · 顺延 ${task.postponedCount} 次`}
+                          {task.postponedCount > 0 &&
+                            ` · 已顺延 ${task.postponedCount} 次`}
                         </span>
                       </div>
 
                       <div className="mt-2 inline-flex rounded-md border border-rule p-0.5">
-                        {DECISION_OPTIONS.map((opt) => {
+                        {decisionOptions.map((opt) => {
                           const active = selected === opt.value;
                           const activeClass =
                             opt.value === 'drop'
@@ -250,6 +308,53 @@ export function ShutdownModal({
                           );
                         })}
                       </div>
+
+                      {/* Anti-procrastination nudge when rolling over >= 3rd time */}
+                      {willBeThirdOrMore && (
+                        <div className="mt-2.5 rounded-md bg-sunken px-3 py-2.5">
+                          <p className="text-xs text-ink-2">
+                            这将是第{' '}
+                            <span className="num font-semibold text-ink">
+                              {task.postponedCount + 1}
+                            </span>{' '}
+                            次顺延 — 拆出一个 0:15 就能启动的第一小步，或干脆点「放弃」？
+                          </p>
+                          <div className="mt-2 flex items-center gap-2">
+                            <CornerDownRight className="h-3.5 w-3.5 text-ink-3 shrink-0" />
+                            <input
+                              type="text"
+                              value={breakdownDrafts[task.id] ?? ''}
+                              onChange={(e) =>
+                                setBreakdownDrafts((prev) => ({
+                                  ...prev,
+                                  [task.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleQuickBreakdown(task.id);
+                                }
+                              }}
+                              placeholder="写下最小第一步（回车存入子步骤）"
+                              className="flex-1 bg-transparent border-b border-rule-strong py-0.5 text-xs text-ink placeholder:text-ink-3 outline-none focus:border-accent"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleQuickBreakdown(task.id)}
+                              disabled={!(breakdownDrafts[task.id] ?? '').trim()}
+                              className="text-xs text-accent hover:underline cursor-pointer disabled:opacity-40"
+                            >
+                              拆入步骤
+                            </button>
+                          </div>
+                          {task.subtasks.length > 0 && (
+                            <p className="num mt-1.5 text-[11px] text-ink-3">
+                              当前已有 {task.subtasks.length} 个子步骤
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -257,7 +362,7 @@ export function ShutdownModal({
             </div>
           ) : (
             <p className="py-3 border-y border-rule text-[13px] text-accent">
-              没有未完成遗留项，今天已全部清零。
+              没有未完成遗留项，已全部清零。
             </p>
           )}
 
@@ -320,10 +425,10 @@ export function ShutdownModal({
             <button
               type="button"
               disabled={!allDecided}
-              onClick={handleSubmit}
+              onClick={() => void handleSubmit()}
               className="btn btn-primary"
             >
-              保存并规划明天 →
+              {isCatchupPast ? '保存并回到今天 →' : '保存并规划明天 →'}
             </button>
           </div>
         </div>

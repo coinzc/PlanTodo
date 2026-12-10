@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus, Repeat, Trash2 } from 'lucide-react';
 import { MAX_CORE_TASKS, type Task, type TaskTier } from '@/types/domain';
-import { usePlanStore } from '@/store/usePlanStore';
+import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import {
   formatFriendlyDate,
   formatHM,
@@ -13,6 +13,7 @@ import { SectionHeader } from '@/components/shared/SectionHeader';
 import { TotalsRow } from '@/components/shared/TotalsRow';
 import { TaskRow } from '@/components/shared/TaskRow';
 import { TaskComposer } from '@/components/shared/TaskComposer';
+import { DurationPicker } from '@/components/shared/DurationPicker';
 import { CoreSwapModal } from '@/components/shared/CoreSwapModal';
 import { CapacityBar } from '@/components/tomorrow/CapacityBar';
 
@@ -26,10 +27,12 @@ export function TomorrowView({ now }: TomorrowViewProps) {
 
   const tasks = usePlanStore((s) => s.tasks);
   const dayPlans = usePlanStore((s) => s.dayPlans);
+  const routines = usePlanStore((s) => s.routines);
   const settings = usePlanStore((s) => s.settings);
   const addTask = usePlanStore((s) => s.addTask);
   const updateTask = usePlanStore((s) => s.updateTask);
   const swapCoreTask = usePlanStore((s) => s.swapCoreTask);
+  const reorderTask = usePlanStore((s) => s.reorderTask);
   const toggleTaskDone = usePlanStore((s) => s.toggleTaskDone);
   const deleteTask = usePlanStore((s) => s.deleteTask);
   const moveTaskToDate = usePlanStore((s) => s.moveTaskToDate);
@@ -38,9 +41,15 @@ export function TomorrowView({ now }: TomorrowViewProps) {
   const toggleSubtask = usePlanStore((s) => s.toggleSubtask);
   const deleteSubtask = usePlanStore((s) => s.deleteSubtask);
   const setDayBudget = usePlanStore((s) => s.setDayBudget);
+  const addRoutine = usePlanStore((s) => s.addRoutine);
+  const deleteRoutine = usePlanStore((s) => s.deleteRoutine);
+  const applyRoutineToDate = usePlanStore((s) => s.applyRoutineToDate);
   const pushToast = usePlanStore((s) => s.pushToast);
 
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [routinesOpen, setRoutinesOpen] = useState(false);
+  const [newRoutineTitle, setNewRoutineTitle] = useState('');
+  const [newRoutineMinutes, setNewRoutineMinutes] = useState(30);
   const [swapCandidate, setSwapCandidate] = useState<{
     mode: 'existing' | 'new';
     taskId?: string;
@@ -51,13 +60,17 @@ export function TomorrowView({ now }: TomorrowViewProps) {
   const dayPlan = dayPlans[tomorrowKey];
   const budgetMinutes = dayPlan?.budgetMinutes ?? settings.defaultBudgetMinutes;
 
-  const tomorrowTasks = tasks.filter(
-    (t) =>
-      t.bucket === 'planned' && t.plannedDate === tomorrowKey && t.status !== 'dropped'
+  const tomorrowTasks = sortTasksByOrder(
+    tasks.filter(
+      (t) =>
+        t.bucket === 'planned' && t.plannedDate === tomorrowKey && t.status !== 'dropped'
+    )
   );
   const coreTasks = tomorrowTasks.filter((t) => t.tier === 'core');
   const optionalTasks = tomorrowTasks.filter((t) => t.tier === 'optional');
-  const inboxTasks = tasks.filter((t) => t.bucket === 'inbox' && t.status === 'todo');
+  const inboxTasks = sortTasksByOrder(
+    tasks.filter((t) => t.bucket === 'inbox' && t.status === 'todo')
+  );
 
   const summary = getDayBudgetSummary(tomorrowTasks, budgetMinutes);
 
@@ -69,6 +82,24 @@ export function TomorrowView({ now }: TomorrowViewProps) {
     }
   };
 
+  const handleReorder = (
+    sourceId: string,
+    targetId: string,
+    targetTier: TaskTier
+  ) => {
+    const res = reorderTask(sourceId, targetId, targetTier);
+    if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
+      const source = tasks.find((t) => t.id === sourceId);
+      if (source) {
+        setSwapCandidate({
+          mode: 'existing',
+          taskId: source.id,
+          title: source.title,
+        });
+      }
+    }
+  };
+
   const handlePullFromInbox = (task: Task, asCore: boolean) => {
     const res = moveTaskToDate(task.id, tomorrowKey, asCore ? 'core' : 'optional');
     if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
@@ -76,6 +107,32 @@ export function TomorrowView({ now }: TomorrowViewProps) {
       return;
     }
     pushToast(`已将「${task.title}」排入明日计划`, 'success');
+  };
+
+  const handleApplyRoutine = (routineId: string, title: string, minutes: number, asCore: boolean) => {
+    const res = applyRoutineToDate(
+      routineId,
+      tomorrowKey,
+      asCore ? 'core' : 'optional'
+    );
+    if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
+      setSwapCandidate({ mode: 'new', title, minutes });
+      return;
+    }
+    pushToast(`已加入例行项「${title}」`, 'success');
+  };
+
+  const handleCreateRoutine = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newRoutineTitle.trim();
+    if (!trimmed) return;
+    addRoutine({
+      title: trimmed,
+      estimatedMinutes: newRoutineMinutes,
+      defaultTier: 'optional',
+    });
+    setNewRoutineTitle('');
+    pushToast(`已保存例行模板「${trimmed}」`, 'info');
   };
 
   const handleSwapReplace = (outgoingId: string) => {
@@ -135,6 +192,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
               onDeleteSubtask={deleteSubtask}
               onMoveToInbox={moveTaskToInbox}
               onDelete={deleteTask}
+              onReorder={handleReorder}
             />
           ))}
         </div>
@@ -163,6 +221,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
               onDeleteSubtask={deleteSubtask}
               onMoveToInbox={moveTaskToInbox}
               onDelete={deleteTask}
+              onReorder={handleReorder}
             />
           ))}
         </div>
@@ -179,9 +238,9 @@ export function TomorrowView({ now }: TomorrowViewProps) {
         }
       />
 
-      {/* Collapsible Inbox Drawer */}
-      {inboxTasks.length > 0 && (
-        <div className="mt-4">
+      {/* Collapsible Drawers Toggle Row (Inbox + Routines) */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {inboxTasks.length > 0 && (
           <button
             type="button"
             onClick={() => setInboxOpen((prev) => !prev)}
@@ -196,51 +255,162 @@ export function TomorrowView({ now }: TomorrowViewProps) {
               从收集箱挑选 · <span className="num">{inboxTasks.length}</span>
             </span>
           </button>
+        )}
 
-          {inboxOpen && (
-            <div className="mt-1">
-              {inboxTasks.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-baseline gap-3 py-2 border-b border-rule text-[14px]"
+        <button
+          type="button"
+          onClick={() => setRoutinesOpen((prev) => !prev)}
+          className={`btn btn-ghost ${inboxTasks.length === 0 ? '-ml-3' : ''}`}
+        >
+          <Repeat className="h-3.5 w-3.5" />
+          <span>
+            常用例行模板
+            {routines.length > 0 && (
+              <>
+                {' '}
+                · <span className="num">{routines.length}</span>
+              </>
+            )}
+          </span>
+          {routinesOpen ? (
+            <ChevronUp className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </div>
+
+      {/* Expanded Inbox Drawer */}
+      {inboxOpen && inboxTasks.length > 0 && (
+        <div className="mt-1">
+          {inboxTasks.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-baseline gap-3 py-2 border-b border-rule text-[14px]"
+            >
+              <span className="truncate text-ink">{item.title}</span>
+              <span
+                aria-hidden
+                className="flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
+              />
+              <div className="flex shrink-0 items-center gap-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handlePullFromInbox(item, true)}
+                  className="text-accent hover:underline cursor-pointer"
                 >
-                  <span className="truncate text-ink">{item.title}</span>
+                  核心
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePullFromInbox(item, false)}
+                  className="text-ink-2 hover:text-ink cursor-pointer"
+                >
+                  备选
+                </button>
+              </div>
+              <span className="num shrink-0 text-[13px] text-ink-3">
+                {formatHM(item.estimatedMinutes)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Expanded Routines Drawer */}
+      {routinesOpen && (
+        <div className="mt-2 rounded-lg bg-sunken/70 px-4 py-3">
+          {routines.length === 0 ? (
+            <p className="text-xs text-ink-3">
+              还没有例行模板——把每天常做的固定事项（如晨间邮件、阅读、运动）存成模板，一键注入明天。
+            </p>
+          ) : (
+            <div>
+              {routines.map((rtn) => (
+                <div
+                  key={rtn.id}
+                  className="group flex items-baseline gap-3 py-2 border-b border-rule text-[14px]"
+                >
+                  <span className="truncate text-ink">{rtn.title}</span>
                   <span
                     aria-hidden
                     className="flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
                   />
-                  <div className="flex shrink-0 items-center gap-2.5 text-xs">
+                  <div className="flex shrink-0 items-center gap-2 text-xs">
                     <button
                       type="button"
-                      onClick={() => handlePullFromInbox(item, true)}
+                      onClick={() =>
+                        handleApplyRoutine(rtn.id, rtn.title, rtn.estimatedMinutes, true)
+                      }
                       className="text-accent hover:underline cursor-pointer"
                     >
                       核心
                     </button>
                     <button
                       type="button"
-                      onClick={() => handlePullFromInbox(item, false)}
+                      onClick={() =>
+                        handleApplyRoutine(rtn.id, rtn.title, rtn.estimatedMinutes, false)
+                      }
                       className="text-ink-2 hover:text-ink cursor-pointer"
                     >
                       备选
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteRoutine(rtn.id)}
+                      aria-label="删除例行模板"
+                      className="btn-icon h-6 w-6 hover:text-danger"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   </div>
                   <span className="num shrink-0 text-[13px] text-ink-3">
-                    {formatHM(item.estimatedMinutes)}
+                    {formatHM(rtn.estimatedMinutes)}
                   </span>
                 </div>
               ))}
             </div>
           )}
+
+          {/* Quick Add New Routine Template */}
+          <form onSubmit={handleCreateRoutine} className="mt-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <Plus className="h-3.5 w-3.5 text-ink-3 shrink-0" />
+              <input
+                type="text"
+                value={newRoutineTitle}
+                onChange={(e) => setNewRoutineTitle(e.target.value)}
+                placeholder="新建例行模板（如：晨间收发邮件）"
+                className="flex-1 bg-transparent border-b border-rule py-1 text-[13px] text-ink placeholder:text-ink-3 outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                disabled={!newRoutineTitle.trim()}
+                className="btn btn-ghost text-accent h-7 px-2 text-xs"
+              >
+                保存模板
+              </button>
+            </div>
+            {newRoutineTitle.trim().length > 0 && (
+              <div className="pl-5">
+                <DurationPicker
+                  value={newRoutineMinutes}
+                  onChange={setNewRoutineMinutes}
+                />
+              </div>
+            )}
+          </form>
         </div>
       )}
 
-      {/* Ledger Double-Ruled Totals Row */}
-      <TotalsRow
-        label={`合计 · ${summary.totalCount} 项`}
-        value={summary.totalMinutes}
-        budget={budgetMinutes}
-      />
+      {/* Sticky Ledger Double-Ruled Totals Row */}
+      <div className="sticky bottom-14 md:bottom-0 bg-canvas/95 backdrop-blur-xs pb-2">
+        <TotalsRow
+          label={`合计 · ${summary.totalCount} 项`}
+          value={summary.totalMinutes}
+          budget={budgetMinutes}
+        />
+      </div>
 
       <CoreSwapModal
         open={swapCandidate !== null}

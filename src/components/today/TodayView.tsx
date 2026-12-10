@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { History, Sunset } from 'lucide-react';
+import { Eye, EyeOff, History, Sunset } from 'lucide-react';
 import type { Task, TaskTier } from '@/types/domain';
-import { usePlanStore } from '@/store/usePlanStore';
+import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import { formatFriendlyDate, getLocalDateKey } from '@/utils/date';
 import { getDayBudgetSummary } from '@/utils/metrics';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -16,7 +16,7 @@ import { FocusNowCard } from '@/components/today/FocusNowCard';
 interface TodayViewProps {
   now: Date;
   onGoTomorrow: () => void;
-  onOpenShutdown: (dateKey?: string) => void;
+  onOpenShutdown: (dates?: string[]) => void;
 }
 
 export function TodayView({
@@ -33,6 +33,7 @@ export function TodayView({
   const addTask = usePlanStore((s) => s.addTask);
   const updateTask = usePlanStore((s) => s.updateTask);
   const swapCoreTask = usePlanStore((s) => s.swapCoreTask);
+  const reorderTask = usePlanStore((s) => s.reorderTask);
   const toggleTaskDone = usePlanStore((s) => s.toggleTaskDone);
   const deleteTask = usePlanStore((s) => s.deleteTask);
   const moveTaskToInbox = usePlanStore((s) => s.moveTaskToInbox);
@@ -40,10 +41,11 @@ export function TodayView({
   const toggleSubtask = usePlanStore((s) => s.toggleSubtask);
   const deleteSubtask = usePlanStore((s) => s.deleteSubtask);
   const setActiveTask = usePlanStore((s) => s.setActiveTask);
-  const getUnclosedPastDate = usePlanStore((s) => s.getUnclosedPastDate);
+  const getUnclosedPastDates = usePlanStore((s) => s.getUnclosedPastDates);
   const loadDemoData = usePlanStore((s) => s.loadDemoData);
   const pushToast = usePlanStore((s) => s.pushToast);
 
+  const [hideCompleted, setHideCompleted] = useState(false);
   const [swapCandidate, setSwapCandidate] = useState<{
     mode: 'existing' | 'new';
     taskId?: string;
@@ -53,12 +55,23 @@ export function TodayView({
 
   const dayPlan = dayPlans[todayKey];
   const budgetMinutes = dayPlan?.budgetMinutes ?? settings.defaultBudgetMinutes;
+  const isClosedOut = Boolean(dayPlan?.closedOut);
 
-  const todayTasks = tasks.filter(
-    (t) => t.bucket === 'planned' && t.plannedDate === todayKey && t.status !== 'dropped'
+  const todayTasks = sortTasksByOrder(
+    tasks.filter(
+      (t) =>
+        t.bucket === 'planned' && t.plannedDate === todayKey && t.status !== 'dropped'
+    )
   );
   const coreTasks = todayTasks.filter((t) => t.tier === 'core');
   const optionalTasks = todayTasks.filter((t) => t.tier === 'optional');
+  const visibleCoreTasks = hideCompleted
+    ? coreTasks.filter((t) => t.status !== 'done')
+    : coreTasks;
+  const visibleOptionalTasks = hideCompleted
+    ? optionalTasks.filter((t) => t.status !== 'done')
+    : optionalTasks;
+
   const remainingTasks = todayTasks
     .filter((t) => t.status === 'todo')
     .sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'core' ? -1 : 1));
@@ -69,21 +82,42 @@ export function TodayView({
     null;
 
   const summary = getDayBudgetSummary(todayTasks, budgetMinutes);
-  const unclosedPastDate = getUnclosedPastDate(todayKey);
-  const unclosedPastCount = unclosedPastDate
-    ? tasks.filter(
-        (t) =>
-          t.bucket === 'planned' &&
-          t.plannedDate === unclosedPastDate &&
-          t.status === 'todo'
-      ).length
-    : 0;
+  const unclosedPastDates = getUnclosedPastDates(todayKey);
+  const unclosedPastDateSet = new Set(unclosedPastDates);
+  const unclosedPastCount =
+    unclosedPastDates.length > 0
+      ? tasks.filter(
+          (t) =>
+            t.bucket === 'planned' &&
+            t.plannedDate &&
+            unclosedPastDateSet.has(t.plannedDate) &&
+            t.status === 'todo'
+        ).length
+      : 0;
 
   const handleToggleTier = (task: Task) => {
     const nextTier: TaskTier = task.tier === 'core' ? 'optional' : 'core';
     const res = updateTask(task.id, { tier: nextTier });
     if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
       setSwapCandidate({ mode: 'existing', taskId: task.id, title: task.title });
+    }
+  };
+
+  const handleReorder = (
+    sourceId: string,
+    targetId: string,
+    targetTier: TaskTier
+  ) => {
+    const res = reorderTask(sourceId, targetId, targetTier);
+    if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
+      const source = tasks.find((t) => t.id === sourceId);
+      if (source) {
+        setSwapCandidate({
+          mode: 'existing',
+          taskId: source.id,
+          title: source.title,
+        });
+      }
     }
   };
 
@@ -115,43 +149,66 @@ export function TodayView({
     <div>
       <PageHeader
         dateKey={todayKey}
-        subtitle={`${weekday} · 今日`}
+        subtitle={`${weekday} · 今日${isClosedOut ? ' · 已收尾（改动将同步复盘）' : ''}`}
         actions={
-          <button
-            type="button"
-            onClick={() => onOpenShutdown(todayKey)}
-            className="btn btn-ghost"
-          >
-            <Sunset className="h-3.5 w-3.5" />
-            晚间收尾 →
-          </button>
+          <div className="flex items-center gap-1">
+            {summary.completedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setHideCompleted((prev) => !prev)}
+                title={hideCompleted ? '显示已完成条目' : '折叠已完成条目'}
+                className="btn btn-ghost text-ink-3"
+              >
+                {hideCompleted ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {hideCompleted
+                    ? `显示已完成 (${summary.completedCount})`
+                    : `隐藏已完成`}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenShutdown([todayKey])}
+              className="btn btn-ghost"
+            >
+              <Sunset className="h-3.5 w-3.5" />
+              {isClosedOut ? '重新收尾 →' : '晚间收尾 →'}
+            </button>
+          </div>
         }
       />
 
-      {/* Unclosed Past Day Single-Row Notice */}
-      {unclosedPastDate && unclosedPastCount > 0 && (
+      {/* Multi-day Unclosed Past Recovery Notice */}
+      {unclosedPastDates.length > 0 && unclosedPastCount > 0 && (
         <div className="flex items-center justify-between gap-3 py-2.5 border-b border-rule text-[13px]">
           <span className="flex items-center gap-2 text-ink-2">
             <History className="h-3.5 w-3.5 shrink-0 text-ink-3" />
-            {formatFriendlyDate(unclosedPastDate)} 还有 {unclosedPastCount} 项未收尾
+            {unclosedPastDates.length === 1
+              ? `${formatFriendlyDate(unclosedPastDates[0])} 还有 ${unclosedPastCount} 项未收尾`
+              : `过去 ${unclosedPastDates.length} 天累计有 ${unclosedPastCount} 项未收尾`}
           </span>
           <button
             type="button"
-            onClick={() => onOpenShutdown(unclosedPastDate)}
+            onClick={() => onOpenShutdown(unclosedPastDates)}
             className="btn btn-ghost text-accent shrink-0"
           >
-            立即收尾
+            {unclosedPastDates.length > 1 ? '合并收尾' : '立即收尾'}
           </button>
         </div>
       )}
 
-      {/* Dual-Track Day Pacing Bar */}
+      {/* Dual-Track Day Pacing Bar (uses effectiveCompletedMinutes with focus & subtask partial credit) */}
       <DayPacingBar
         now={now}
         dayStartHour={settings.dayStartHour}
         dayEndHour={settings.dayEndHour}
         checkinTimes={settings.checkinTimes}
-        completedMinutes={summary.completedMinutes}
+        completedMinutes={summary.effectiveCompletedMinutes}
         plannedMinutes={summary.totalMinutes}
       />
 
@@ -213,9 +270,9 @@ export function TodayView({
             count={`${coreDone}/${coreTasks.length}`}
             total={summary.coreMinutes}
           />
-          {coreTasks.length > 0 && (
+          {visibleCoreTasks.length > 0 && (
             <div>
-              {coreTasks.map((task) => (
+              {visibleCoreTasks.map((task) => (
                 <TaskRow
                   key={task.id}
                   task={task}
@@ -233,6 +290,7 @@ export function TodayView({
                   onDeleteSubtask={deleteSubtask}
                   onMoveToInbox={moveTaskToInbox}
                   onDelete={deleteTask}
+                  onReorder={handleReorder}
                 />
               ))}
             </div>
@@ -244,9 +302,9 @@ export function TodayView({
             count={`${optDone}/${optionalTasks.length}`}
             total={summary.optionalMinutes}
           />
-          {optionalTasks.length > 0 && (
+          {visibleOptionalTasks.length > 0 && (
             <div>
-              {optionalTasks.map((task) => (
+              {visibleOptionalTasks.map((task) => (
                 <TaskRow
                   key={task.id}
                   task={task}
@@ -264,6 +322,7 @@ export function TodayView({
                   onDeleteSubtask={deleteSubtask}
                   onMoveToInbox={moveTaskToInbox}
                   onDelete={deleteTask}
+                  onReorder={handleReorder}
                 />
               ))}
             </div>
@@ -280,12 +339,14 @@ export function TodayView({
             }
           />
 
-          {/* Ledger Double-Ruled Totals Row */}
-          <TotalsRow
-            label={`合计 · ${summary.totalCount} 项`}
-            value={summary.totalMinutes}
-            budget={budgetMinutes}
-          />
+          {/* Sticky Ledger Double-Ruled Totals Row */}
+          <div className="sticky bottom-14 md:bottom-0 bg-canvas/95 backdrop-blur-xs pb-2">
+            <TotalsRow
+              label={`合计 · ${summary.totalCount} 项`}
+              value={summary.totalMinutes}
+              budget={budgetMinutes}
+            />
+          </div>
         </>
       )}
 
