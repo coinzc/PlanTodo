@@ -4,6 +4,7 @@ export interface DesktopBridgeState {
   isDesktop: boolean;
   alwaysOnTop: boolean;
   miniMode: boolean;
+  fullScreen?: boolean;
   shortcut: string;
   version: string;
 }
@@ -19,6 +20,8 @@ export interface PlanDesktopApi {
   getState: () => Promise<DesktopBridgeState>;
   toggleAlwaysOnTop: () => Promise<DesktopBridgeState>;
   toggleMiniMode: () => Promise<DesktopBridgeState>;
+  toggleFullScreen: () => Promise<DesktopBridgeState>;
+  setFullScreen: (flag: boolean) => Promise<DesktopBridgeState>;
   syncTheme: (mode: ThemeMode, isDark: boolean) => void;
   updateTrayTooltip: (text: string) => void;
   chooseBackupDir: () => Promise<string | null>;

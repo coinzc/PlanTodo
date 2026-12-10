@@ -17,12 +17,14 @@ interface TodayViewProps {
   now: Date;
   onGoTomorrow: () => void;
   onOpenShutdown: (dates?: string[]) => void;
+  onOpenClockFocus: () => void;
 }
 
 export function TodayView({
   now,
   onGoTomorrow,
   onOpenShutdown,
+  onOpenClockFocus,
 }: TodayViewProps) {
   const todayKey = getLocalDateKey(now);
   const weekday = formatFriendlyDate(todayKey).split(' · ')[1] ?? '';
@@ -262,6 +264,7 @@ export function TodayView({
             onSelectTask={(taskId) => setActiveTask(todayKey, taskId)}
             onCompleteTask={toggleTaskDone}
             onToggleSubtask={toggleSubtask}
+            onOpenClockFocus={onOpenClockFocus}
           />
 
           {/* Core Section */}

@@ -4,6 +4,7 @@ import {
   BarChart3,
   CalendarClock,
   Check,
+  Clock,
   Inbox,
   Info,
   Minimize2,
@@ -23,6 +24,7 @@ interface AppShellProps {
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
   onOpenShutdown: () => void;
+  onOpenClock: () => void;
   counts: {
     todayTodo: number;
     tomorrowTotal: number;
@@ -53,6 +55,7 @@ export function AppShell({
   activeTab,
   onChangeTab,
   onOpenShutdown,
+  onOpenClock,
   counts,
   children,
 }: AppShellProps) {
@@ -151,7 +154,16 @@ export function AppShell({
         </nav>
 
         {/* Bottom Actions */}
-        <div className="mt-auto">
+        <div className="mt-auto space-y-0.5">
+          <button
+            type="button"
+            onClick={onOpenClock}
+            className="w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-nav-active/70 transition-colors cursor-pointer"
+          >
+            <Clock className="h-4 w-4 shrink-0" />
+            <span>全屏时钟</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenShutdown}
@@ -263,6 +275,15 @@ export function AppShell({
             ) : (
               <Moon className="h-4 w-4" />
             )}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenClock}
+            title="全屏时钟"
+            aria-label="全屏时钟"
+            className="btn-icon text-ink-2"
+          >
+            <Clock className="h-4 w-4" />
           </button>
           <button
             type="button"

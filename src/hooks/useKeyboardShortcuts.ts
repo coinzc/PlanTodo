@@ -29,6 +29,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function useKeyboardShortcuts(
   activeTab: NavTab,
   onChangeTab: (tab: NavTab) => void,
+  onOpenClock: () => void,
   disabled = false
 ): void {
   useEffect(() => {
@@ -59,6 +60,13 @@ export function useKeyboardShortcuts(
       if (targetTab) {
         e.preventDefault();
         onChangeTab(targetTab);
+        return;
+      }
+
+      // C opens fullscreen clock overlay
+      if (e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        onOpenClock();
         return;
       }
 
@@ -104,5 +112,5 @@ export function useKeyboardShortcuts(
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, onChangeTab, disabled]);
+  }, [activeTab, onChangeTab, onOpenClock, disabled]);
 }

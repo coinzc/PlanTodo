@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Pause, Play, RotateCcw, Star } from 'lucide-react';
+import { Check, ChevronDown, Maximize2, Pause, Play, RotateCcw, Star } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import {
   getRemainingEstimateMinutes,
@@ -13,6 +13,7 @@ interface FocusNowCardProps {
   onSelectTask: (taskId: string) => void;
   onCompleteTask: (taskId: string) => void;
   onToggleSubtask: (taskId: string, subtaskId: string) => void;
+  onOpenClockFocus?: () => void;
 }
 
 export function FocusNowCard({
@@ -21,6 +22,7 @@ export function FocusNowCard({
   onSelectTask,
   onCompleteTask,
   onToggleSubtask,
+  onOpenClockFocus,
 }: FocusNowCardProps) {
   const timerTaskId = useFocusTimerStore((s) => s.taskId);
   const mode = useFocusTimerStore((s) => s.mode);
@@ -145,6 +147,17 @@ export function FocusNowCard({
           >
             正计时
           </button>
+          {onOpenClockFocus && (
+            <button
+              type="button"
+              onClick={onOpenClockFocus}
+              title="在全屏时钟中专注 (C)"
+              aria-label="在全屏时钟中专注"
+              className="btn-icon h-6 w-6 ml-1"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

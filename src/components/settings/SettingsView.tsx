@@ -148,6 +148,7 @@ export function SettingsView() {
 
   const shortcutItems = [
     { key: '1 – 5', desc: '切换左侧 5 个视图' },
+    { key: 'C', desc: '打开全屏时钟（支持数字 / 翻页 / 专注 / 秒表）' },
     { key: 'Space', desc: '在今日页开始 / 暂停此刻专注' },
     { key: '/  或  N', desc: '快速聚焦当前页添加框' },
     { key: 'Ctrl + Z', desc: '撤销上一步删除或完成' },

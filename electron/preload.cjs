@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('planDesktop', {
   getState: () => ipcRenderer.invoke('desktop:get-state'),
   toggleAlwaysOnTop: () => ipcRenderer.invoke('desktop:toggle-always-on-top'),
   toggleMiniMode: () => ipcRenderer.invoke('desktop:toggle-mini-mode'),
+  toggleFullScreen: () => ipcRenderer.invoke('desktop:toggle-fullscreen'),
+  setFullScreen: (flag) => ipcRenderer.invoke('desktop:set-fullscreen', Boolean(flag)),
   syncTheme: (mode, isDark) => ipcRenderer.send('desktop:sync-theme', { mode, isDark }),
   updateTrayTooltip: (text) => ipcRenderer.send('desktop:update-tray-tooltip', text),
   chooseBackupDir: () => ipcRenderer.invoke('desktop:choose-backup-dir'),

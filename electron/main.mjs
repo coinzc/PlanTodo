@@ -61,6 +61,7 @@ let isQuitting = false;
 let currentAlwaysOnTop = false;
 let preMiniAlwaysOnTop = false;
 let isMiniMode = false;
+let isFullScreen = false;
 let normalBounds = null;
 let currentIsDark = false;
 let trayHintShown = false;
@@ -175,6 +176,7 @@ function getDesktopStatePayload() {
     isDesktop: true,
     alwaysOnTop: currentAlwaysOnTop,
     miniMode: isMiniMode,
+    fullScreen: isFullScreen,
     shortcut: SHORTCUT_LABEL,
     version: app.getVersion(),
   };
@@ -396,6 +398,15 @@ function createMainWindow() {
   };
   mainWindow.on('resize', scheduleSave);
   mainWindow.on('move', scheduleSave);
+  mainWindow.on('enter-full-screen', () => {
+    isFullScreen = true;
+    broadcastDesktopState();
+  });
+  mainWindow.on('leave-full-screen', () => {
+    isFullScreen = false;
+    applyTitleBarTheme(currentIsDark);
+    broadcastDesktopState();
+  });
 
   // Minimize cleanly to system tray on window close
   mainWindow.on('close', (event) => {
@@ -431,6 +442,22 @@ function registerIpcHandlers() {
 
   ipcMain.handle('desktop:toggle-mini-mode', () => {
     setMiniMode(!isMiniMode);
+    return getDesktopStatePayload();
+  });
+
+  ipcMain.handle('desktop:toggle-fullscreen', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (isMiniMode) setMiniMode(false);
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
+    return getDesktopStatePayload();
+  });
+
+  ipcMain.handle('desktop:set-fullscreen', (_event, flag) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (flag && isMiniMode) setMiniMode(false);
+      mainWindow.setFullScreen(Boolean(flag));
+    }
     return getDesktopStatePayload();
   });
 
