@@ -6,6 +6,7 @@ import {
   Check,
   Inbox,
   Info,
+  Minimize2,
   Moon,
   Pin,
   PinOff,
@@ -79,6 +80,10 @@ export function AppShell({
     setAlwaysOnTop(next.alwaysOnTop);
   };
 
+  const handleToggleMini = () => {
+    void window.planDesktop?.toggleMiniMode();
+  };
+
   const toggleTheme = () => {
     updateSettings({ theme: isDark ? 'light' : 'dark' });
   };
@@ -92,10 +97,22 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-canvas text-ink">
+      {/* Desktop Top Immersive Drag Region (Electron titleBarOverlay) */}
+      {isDesktop && (
+        <div
+          aria-hidden
+          className="drag-region hidden md:block fixed top-0 left-[200px] right-0 h-[34px] z-20"
+        />
+      )}
+
       {/* Desktop Narrow Sidebar (200px) */}
       <aside className="hidden md:flex md:w-[200px] md:fixed md:inset-y-0 bg-sunken border-r border-rule flex-col px-3 py-5">
-        {/* Brand */}
-        <div className="flex items-center gap-2 px-2 mb-6">
+        {/* Brand (draggable in Electron) */}
+        <div
+          className={`flex items-center gap-2 px-2 mb-6 ${
+            isDesktop ? 'drag-region pt-1' : ''
+          }`}
+        >
           <img
             src="./icon.png"
             alt="PlanTodo"
@@ -117,13 +134,13 @@ export function AppShell({
                 key={item.id}
                 type="button"
                 onClick={() => onChangeTab(item.id)}
-                className={`w-full h-9 px-2 rounded-md flex items-center gap-2.5 text-[13px] transition-colors cursor-pointer ${
+                className={`relative w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] transition-colors cursor-pointer ${
                   active
-                    ? 'bg-canvas text-ink font-semibold'
+                    ? 'bg-nav-active text-ink font-semibold before:absolute before:left-0 before:top-2 before:bottom-2 before:w-0.5 before:rounded-r before:bg-accent'
                     : 'text-ink-2 hover:text-ink'
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : ''}`} />
                 <span className="truncate">{item.label}</span>
                 {badge !== null && (
                   <span className="num ml-auto text-xs text-ink-3">{badge}</span>
@@ -138,7 +155,7 @@ export function AppShell({
           <button
             type="button"
             onClick={onOpenShutdown}
-            className="w-full h-9 px-2 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-canvas/70 transition-colors cursor-pointer"
+            className="w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-nav-active/70 transition-colors cursor-pointer"
           >
             <Sunset className="h-4 w-4 shrink-0" />
             <span>晚间收尾</span>
@@ -160,6 +177,64 @@ export function AppShell({
             </button>
 
             {isDesktop && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleTogglePin}
+                  title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                  aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+                  className={`btn-icon ${
+                    alwaysOnTop ? 'text-accent bg-accent-tint' : ''
+                  }`}
+                >
+                  {alwaysOnTop ? (
+                    <PinOff className="h-4 w-4" />
+                  ) : (
+                    <Pin className="h-4 w-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleMini}
+                  title="迷你专注悬浮条"
+                  aria-label="切换迷你专注悬浮条"
+                  className="btn-icon"
+                >
+                  <Minimize2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile / Narrow Window Top Header */}
+      <header
+        className={`sticky top-0 z-30 flex items-center justify-between bg-canvas border-b border-rule h-12 px-4 md:hidden ${
+          isDesktop ? 'drag-region pr-36' : ''
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <img
+            src="./icon.png"
+            alt="PlanTodo"
+            className="h-5 w-5 rounded-[4px] object-cover"
+          />
+          <span className="text-[14px] font-semibold text-ink">PlanTodo</span>
+        </div>
+
+        <div className="no-drag flex items-center gap-1">
+          {isDesktop && (
+            <>
+              <button
+                type="button"
+                onClick={handleToggleMini}
+                title="迷你专注悬浮条"
+                aria-label="切换迷你专注悬浮条"
+                className="btn-icon"
+              >
+                <Minimize2 className="h-4 w-4" />
+              </button>
               <button
                 type="button"
                 onClick={handleTogglePin}
@@ -175,39 +250,7 @@ export function AppShell({
                   <Pin className="h-4 w-4" />
                 )}
               </button>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between bg-canvas border-b border-rule h-12 px-4 md:hidden">
-        <div className="flex items-center gap-2">
-          <img
-            src="./icon.png"
-            alt="PlanTodo"
-            className="h-5 w-5 rounded-[4px] object-cover"
-          />
-          <span className="text-[14px] font-semibold text-ink">PlanTodo</span>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {isDesktop && (
-            <button
-              type="button"
-              onClick={handleTogglePin}
-              title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
-              aria-label={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
-              className={`btn-icon ${
-                alwaysOnTop ? 'text-accent bg-accent-tint' : ''
-              }`}
-            >
-              {alwaysOnTop ? (
-                <PinOff className="h-4 w-4" />
-              ) : (
-                <Pin className="h-4 w-4" />
-              )}
-            </button>
+            </>
           )}
           <button
             type="button"
@@ -264,7 +307,7 @@ export function AppShell({
         })}
       </nav>
 
-      {/* Minimal Bottom-Centered Toast Stack */}
+      {/* Minimal Bottom-Centered Toast Stack (with optional Undo action) */}
       {toasts.length > 0 && (
         <div
           className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 max-w-[90vw]"
@@ -273,15 +316,27 @@ export function AppShell({
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="flex items-center gap-2 rounded-md bg-ink text-canvas px-3.5 py-2 text-[13px] shadow-lg"
+              className="flex items-center gap-2.5 rounded-md bg-ink text-canvas px-3.5 py-2 text-[13px] shadow-lg"
             >
               <ToastIcon tone={toast.tone} />
               <span>{toast.message}</span>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.action?.onClick();
+                    dismissToast(toast.id);
+                  }}
+                  className="ml-1 font-semibold underline underline-offset-2 opacity-90 hover:opacity-100 cursor-pointer"
+                >
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => dismissToast(toast.id)}
                 aria-label="关闭提示"
-                className="ml-1 opacity-70 hover:opacity-100 cursor-pointer"
+                className="ml-0.5 opacity-70 hover:opacity-100 cursor-pointer"
               >
                 <X className="h-3 w-3" />
               </button>

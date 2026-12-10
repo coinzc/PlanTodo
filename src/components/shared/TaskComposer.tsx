@@ -60,6 +60,7 @@ export function TaskComposer({
         <Plus className="h-4 w-4 shrink-0 text-ink-3" />
         <input
           type="text"
+          data-composer-input="true"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => {

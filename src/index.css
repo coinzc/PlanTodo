@@ -3,6 +3,7 @@
 :root {
   --c-canvas: #FFFFFF;      /* 页面底色 */
   --c-sunken: #F5F7F6;      /* 侧栏、输入框、悬停行、此刻专注块 */
+  --c-nav-active: #FFFFFF;  /* 侧栏激活项浮起面 */
   --c-ink: #17201C;         /* 主文字 */
   --c-ink-2: #3C4641;       /* 次要文字 */
   --c-ink-3: #626D67;       /* 弱化 / 标签 */
@@ -19,6 +20,7 @@
 .dark {
   --c-canvas: #121614;
   --c-sunken: #1A1F1C;
+  --c-nav-active: #232B27;
   --c-ink: #E7ECE9;
   --c-ink-2: #BAC4BF;
   --c-ink-3: #8E9B94;
@@ -35,6 +37,7 @@
 @theme inline {
   --color-canvas: var(--c-canvas);
   --color-sunken: var(--c-sunken);
+  --color-nav-active: var(--c-nav-active);
   --color-ink: var(--c-ink);
   --color-ink-2: var(--c-ink-2);
   --color-ink-3: var(--c-ink-3);
@@ -116,6 +119,14 @@
       var(--c-rule-strong) 0 2px,
       transparent 2px 6px
     );
+  }
+
+  .drag-region {
+    -webkit-app-region: drag;
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
   }
 }
 

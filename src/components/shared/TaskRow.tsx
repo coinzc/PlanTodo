@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react';
 import {
   Check,
   Crosshair,
+  GripVertical,
   Inbox,
   ListTree,
   Star,
   Trash2,
   X,
 } from 'lucide-react';
-import type { Task } from '@/types/domain';
+import type { Task, TaskTier } from '@/types/domain';
 import { formatHM } from '@/utils/date';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 
@@ -26,6 +27,7 @@ interface TaskRowProps {
   onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onMoveToInbox?: (taskId: string) => void;
   onDelete: (taskId: string) => void;
+  onReorder?: (sourceId: string, targetId: string, targetTier: TaskTier) => void;
 }
 
 export function TaskRow({
@@ -42,12 +44,14 @@ export function TaskRow({
   onDeleteSubtask,
   onMoveToInbox,
   onDelete,
+  onReorder,
 }: TaskRowProps) {
   const [expanded, setExpanded] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
   const [newSubtask, setNewSubtask] = useState('');
   const [editingDuration, setEditingDuration] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const isDone = task.status === 'done';
   const subDone = task.subtasks.filter((s) => s.done).length;
@@ -103,12 +107,48 @@ export function TaskRow({
 
   return (
     <div
-      className={`group relative flex items-start gap-3 border-b border-rule py-3 ${
+      draggable={Boolean(onReorder) && !editingTitle}
+      onDragStart={(e) => {
+        if (!onReorder) return;
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', task.id);
+      }}
+      onDragOver={(e) => {
+        if (!onReorder) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!dragOver) setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        if (!onReorder) return;
+        e.preventDefault();
+        setDragOver(false);
+        const sourceId = e.dataTransfer.getData('text/plain');
+        if (sourceId && sourceId !== task.id) {
+          onReorder(sourceId, task.id, task.tier);
+        }
+      }}
+      onDragEnd={() => setDragOver(false)}
+      className={`group relative flex items-start gap-3 border-b border-rule py-3 transition-colors ${
+        dragOver ? 'border-t-2 border-t-accent bg-sunken/50' : ''
+      } ${
         isFocused
           ? 'before:absolute before:-left-4 before:top-3.5 before:bottom-3.5 before:w-0.5 before:rounded before:bg-accent'
           : ''
       }`}
     >
+      {/* Subtle Hover Drag Grip */}
+      {onReorder && (
+        <span
+          aria-hidden
+          title="拖拽排序"
+          className="hidden sm:flex absolute -left-6 top-3.5 text-ink-3/60 opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical className="h-3.5 w-3.5" />
+        </span>
+      )}
+
       {/* Square Checkbox */}
       <button
         type="button"
@@ -117,7 +157,9 @@ export function TaskRow({
         className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border-[1.5px] transition-colors cursor-pointer ${
           isDone
             ? 'bg-accent border-accent text-on-accent'
-            : 'border-rule-strong bg-transparent hover:border-accent'
+            : task.tier === 'core'
+              ? 'border-accent/65 bg-transparent hover:border-accent'
+              : 'border-rule-strong bg-transparent hover:border-accent'
         }`}
       >
         {isDone && <Check className="h-3 w-3 stroke-[2.5]" />}
