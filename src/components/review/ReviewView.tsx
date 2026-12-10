@@ -98,7 +98,7 @@ export function ReviewView({ now }: ReviewViewProps) {
             </div>
 
             <div className="pl-4">
-              <p className="text-xs text-ink-3">估算偏差</p>
+              <p className="text-xs text-ink-3">规划偏差</p>
               <p
                 className={`num mt-1 text-[26px] leading-none text-ink ${
                   insights.estimationBiasPercent >= 25
@@ -110,10 +110,16 @@ export function ReviewView({ now }: ReviewViewProps) {
                   ? `+${insights.estimationBiasPercent}%`
                   : `${insights.estimationBiasPercent}%`}
               </p>
-              <p className="mt-1.5 text-xs text-ink-3">
-                {insights.estimationBiasPercent >= 25
-                  ? '规划偏乐观'
-                  : '估算较贴合'}
+              <p className="num mt-1.5 text-xs text-ink-3">
+                {insights.effortAccuracyBiasPercent !== null
+                  ? `单任务实投 ${
+                      insights.effortAccuracyBiasPercent > 0
+                        ? `+${insights.effortAccuracyBiasPercent}%`
+                        : `${insights.effortAccuracyBiasPercent}%`
+                    }`
+                  : insights.estimationBiasPercent >= 25
+                    ? '规划偏乐观'
+                    : '估算较贴合'}
               </p>
             </div>
           </div>
@@ -126,10 +132,22 @@ export function ReviewView({ now }: ReviewViewProps) {
                 <span className="num font-medium text-ink">
                   {formatHM(insights.recommendedBudgetMinutes)}
                 </span>
-                （近 {windowDays} 天日均完成{' '}
-                <span className="num">
-                  {formatHM(insights.avgCompletedMinutes)}
-                </span>
+                （近 {windowDays} 天
+                {insights.avgActualMinutes !== null ? (
+                  <>
+                    日均实投{' '}
+                    <span className="num">
+                      {formatHM(insights.avgActualMinutes)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    日均完成{' '}
+                    <span className="num">
+                      {formatHM(insights.avgCompletedMinutes)}
+                    </span>
+                  </>
+                )}
                 ）
               </span>
 
@@ -280,6 +298,9 @@ export function ReviewView({ now }: ReviewViewProps) {
                   </span>
                   <span className="num text-xs text-ink-3 shrink-0">
                     {pct}% · 核心 {rev.coreCompletedCount}/{rev.corePlannedCount}
+                    {typeof rev.actualCompletedMinutes === 'number' &&
+                      rev.actualCompletedMinutes > 0 &&
+                      ` · 实投 ${formatHM(rev.actualCompletedMinutes)}`}
                   </span>
                 </div>
               );

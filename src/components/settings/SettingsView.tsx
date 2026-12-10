@@ -116,6 +116,46 @@ export function SettingsView() {
     updateSettings({ checkinTimes: next });
   };
 
+  const handleChooseAutoBackupDir = async () => {
+    const dir = await window.planDesktop?.chooseBackupDir();
+    if (!dir) return;
+    updateSettings({ autoBackupDir: dir });
+    const res = await window.planDesktop?.writeAutoBackup(
+      dir,
+      exportJson(),
+      getLocalDateKey()
+    );
+    if (res?.ok) {
+      pushToast('已设置自动备份目录并写入最新备份', 'success');
+    } else {
+      pushToast(`目录已保存，但测试写入失败：${res?.error ?? ''}`, 'warn');
+    }
+  };
+
+  const handleRunAutoBackupNow = async () => {
+    if (!settings.autoBackupDir) return;
+    const res = await window.planDesktop?.writeAutoBackup(
+      settings.autoBackupDir,
+      exportJson(),
+      getLocalDateKey()
+    );
+    if (res?.ok) {
+      pushToast('已写入最新备份至同步目录', 'success');
+    } else {
+      pushToast(`备份失败：${res?.error ?? '请检查目录权限'}`, 'warn');
+    }
+  };
+
+  const shortcutItems = [
+    { key: '1 – 5', desc: '切换左侧 5 个视图' },
+    { key: 'Space', desc: '在今日页开始 / 暂停此刻专注' },
+    { key: '/  或  N', desc: '快速聚焦当前页添加框' },
+    { key: 'Ctrl + Z', desc: '撤销上一步删除或完成' },
+    ...(desktopState
+      ? [{ key: desktopState.shortcut, desc: '全局一键唤起 / 隐藏客户端' }]
+      : []),
+  ];
+
   return (
     <div>
       <PageHeader title="设置" subtitle="节奏、提醒与本地数据" />
@@ -292,12 +332,18 @@ export function SettingsView() {
 
           <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
             <div>
-              <p className="text-[14px] text-ink">全局快捷键</p>
-              <p className="text-xs text-ink-3">任意应用中一键唤起或隐藏</p>
+              <p className="text-[14px] text-ink">迷你专注悬浮条</p>
+              <p className="text-xs text-ink-3">
+                收缩为屏幕角落小条，仅保留当前任务与倒计时
+              </p>
             </div>
-            <span className="num text-[13px] text-ink">
-              {desktopState.shortcut}
-            </span>
+            <button
+              type="button"
+              onClick={() => void window.planDesktop?.toggleMiniMode()}
+              className="btn btn-ghost text-accent"
+            >
+              进入迷你模式
+            </button>
           </div>
 
           <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
@@ -319,6 +365,47 @@ export function SettingsView() {
               }}
               ariaLabel="切换窗口置顶"
             />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 py-3.5 border-b border-rule">
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] text-ink">收尾自动静默备份</p>
+              <p className="text-xs text-ink-3 truncate">
+                {settings.autoBackupDir
+                  ? `目录：${settings.autoBackupDir}`
+                  : '可选 OneDrive / 坚果云目录，每次晚间收尾后自动写入 JSON'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleChooseAutoBackupDir()}
+                className="btn btn-ghost text-accent"
+              >
+                {settings.autoBackupDir ? '更换目录' : '选择目录'}
+              </button>
+              {settings.autoBackupDir && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleRunAutoBackupNow()}
+                    className="btn btn-ghost"
+                  >
+                    立即备份
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateSettings({ autoBackupDir: null });
+                      pushToast('已关闭自动目录备份', 'info');
+                    }}
+                    className="btn btn-danger"
+                  >
+                    取消
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-4 py-3.5 border-b border-rule">
@@ -415,6 +502,24 @@ export function SettingsView() {
             清空数据
           </button>
         )}
+      </div>
+
+      {/* Section 5: Keyboard Shortcuts Reference */}
+      <SectionHeader label="快捷键" />
+      <div className="mt-1">
+        {shortcutItems.map((item) => (
+          <div
+            key={item.key}
+            className="flex items-baseline gap-3 py-2 border-b border-rule text-[13px]"
+          >
+            <span className="text-ink-2">{item.desc}</span>
+            <span
+              aria-hidden
+              className="flex-1 border-b border-dotted border-rule-strong translate-y-[-3px]"
+            />
+            <span className="num text-xs text-ink shrink-0">{item.key}</span>
+          </div>
+        ))}
       </div>
     </div>
   );
