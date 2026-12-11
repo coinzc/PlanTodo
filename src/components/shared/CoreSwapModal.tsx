@@ -2,6 +2,9 @@ import { X } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import { formatHM } from '@/utils/date';
 import { Dialog } from '@/components/shared/Dialog';
+import { StatusChip } from '@/components/shared/StatusChip';
+
+const CIRCLED_NUMS = ['①', '②', '③'];
 
 interface CoreSwapModalProps {
   open: boolean;
@@ -21,13 +24,13 @@ export function CoreSwapModal({
   onClose,
 }: CoreSwapModalProps) {
   return (
-    <Dialog open={open} onClose={onClose} labelledBy="core-swap-title" width={440}>
+    <Dialog open={open} onClose={onClose} labelledBy="core-swap-title" width={460}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="num text-xs text-ink-3">核心已满 3/3</p>
+          <StatusChip tone="amber">核心已满 3/3</StatusChip>
           <h3
             id="core-swap-title"
-            className="mt-1 text-[16px] font-semibold text-ink"
+            className="mt-2 text-title font-semibold text-ink"
           >
             替换一项核心条目
           </h3>
@@ -42,28 +45,27 @@ export function CoreSwapModal({
         </button>
       </div>
 
-      <p className="mt-2 text-[13px] text-ink-2 leading-relaxed">
+      <p className="mt-2 text-body-sm text-ink-2 leading-relaxed">
         要将「<span className="font-medium text-ink">{incomingTitle}</span>」设为核心，请选一项降为备选：
       </p>
 
-      <div className="mt-4 border-t border-rule">
-        {coreTasks.map((task) => (
+      <div className="mt-4 divide-y divide-rule/60">
+        {coreTasks.map((task, idx) => (
           <div
             key={task.id}
-            className="flex items-baseline gap-3 py-2.5 border-b border-rule text-[14px]"
+            className="flex items-center gap-2.5 py-3 text-body"
           >
-            <span className="truncate text-ink">{task.title}</span>
-            <span
-              aria-hidden
-              className="flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
-            />
-            <span className="num shrink-0 text-[13px] text-ink-3">
+            <span className="num text-body-sm text-accent font-medium shrink-0">
+              {CIRCLED_NUMS[idx] ?? `${idx + 1}.`}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-ink">{task.title}</span>
+            <span className="num w-12 text-right shrink-0 text-body-sm text-ink-3">
               {formatHM(task.estimatedMinutes)}
             </span>
             <button
               type="button"
               onClick={() => onSelectReplace(task.id)}
-              className="shrink-0 text-xs text-accent hover:underline cursor-pointer"
+              className="btn btn-ghost h-7 px-2.5 text-caption text-accent shrink-0"
             >
               替换
             </button>

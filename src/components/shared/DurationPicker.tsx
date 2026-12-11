@@ -37,7 +37,7 @@ export function DurationPicker({
               setEditingCustom(false);
               onChange(preset);
             }}
-            className={`num h-6 px-2 rounded text-xs transition-colors cursor-pointer ${
+            className={`num h-7 px-2.5 rounded-[var(--radius-ctl)] text-caption font-medium transition-colors cursor-pointer ${
               active
                 ? 'bg-ink text-canvas'
                 : 'text-ink-2 hover:bg-sunken'
@@ -69,9 +69,9 @@ export function DurationPicker({
               }
             }}
             aria-label="自定义分钟数"
-            className="num w-14 h-6 rounded bg-sunken px-1.5 text-xs text-ink outline-none focus:ring-1 focus:ring-accent"
+            className="num w-14 h-7 rounded-[var(--radius-ctl)] bg-sunken px-2 text-caption text-ink outline-none focus:ring-1 focus:ring-accent"
           />
-          <span className="text-xs text-ink-3">分</span>
+          <span className="text-caption text-ink-3">分</span>
         </span>
       ) : (
         <button
@@ -80,7 +80,7 @@ export function DurationPicker({
             setCustomText(String(value));
             setEditingCustom(true);
           }}
-          className={`num h-6 px-2 rounded text-xs transition-colors cursor-pointer ${
+          className={`num h-7 px-2.5 rounded-[var(--radius-ctl)] text-caption font-medium transition-colors cursor-pointer ${
             !isPreset
               ? 'bg-ink text-canvas'
               : 'text-ink-2 hover:bg-sunken'

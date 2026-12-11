@@ -30,7 +30,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/30 grid place-items-center p-4"
+      className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] grid place-items-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
@@ -39,11 +39,8 @@ export function Dialog({
       }}
     >
       <div
-        className="bg-canvas border border-rule rounded-xl p-6 w-full max-h-[88vh] overflow-y-auto"
-        style={{
-          maxWidth: width,
-          boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.18)',
-        }}
+        className="popover p-6 w-full max-h-[88vh] overflow-y-auto"
+        style={{ maxWidth: width }}
       >
         {children}
       </div>

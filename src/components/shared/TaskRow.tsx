@@ -12,9 +12,13 @@ import {
 import type { Task, TaskTier } from '@/types/domain';
 import { formatHM } from '@/utils/date';
 import { DurationPicker } from '@/components/shared/DurationPicker';
+import { StatusChip } from '@/components/shared/StatusChip';
+
+const CIRCLED_NUMS = ['①', '②', '③'];
 
 interface TaskRowProps {
   task: Task;
+  coreIndex?: number;
   isFocused?: boolean;
   showFocusAction?: boolean;
   onToggleDone: (taskId: string) => void;
@@ -32,6 +36,7 @@ interface TaskRowProps {
 
 export function TaskRow({
   task,
+  coreIndex,
   isFocused = false,
   showFocusAction = false,
   onToggleDone,
@@ -54,8 +59,13 @@ export function TaskRow({
   const [dragOver, setDragOver] = useState(false);
 
   const isDone = task.status === 'done';
+  const isCore = task.tier === 'core';
   const subDone = task.subtasks.filter((s) => s.done).length;
   const subTotal = task.subtasks.length;
+  const coreSymbol =
+    isCore && coreIndex !== undefined && coreIndex >= 1 && coreIndex <= 3
+      ? CIRCLED_NUMS[coreIndex - 1]
+      : null;
 
   const commitTitle = () => {
     const trimmed = draftTitle.trim();
@@ -94,15 +104,8 @@ export function TaskRow({
       </span>
     );
   }
-  if (task.postponedCount > 0) {
-    metaItems.push(
-      <span
-        key="postponed"
-        className={task.postponedCount >= 2 ? 'text-ink-2 font-medium' : undefined}
-      >
-        顺延 {task.postponedCount} 次
-      </span>
-    );
+  if (task.postponedCount === 1) {
+    metaItems.push(<span key="postponed-1">顺延 1 次</span>);
   }
 
   return (
@@ -130,20 +133,16 @@ export function TaskRow({
         }
       }}
       onDragEnd={() => setDragOver(false)}
-      className={`group relative flex items-start gap-3 border-b border-rule py-3 transition-colors ${
-        dragOver ? 'border-t-2 border-t-accent bg-sunken/50' : ''
-      } ${
-        isFocused
-          ? 'before:absolute before:-left-4 before:top-3.5 before:bottom-3.5 before:w-0.5 before:rounded before:bg-accent'
-          : ''
-      }`}
+      className={`group relative flex items-start gap-3 min-h-[44px] py-2.5 px-2.5 -mx-2.5 rounded-[var(--radius-ctl)] border-b border-rule/50 hover:bg-sunken/70 transition-colors ${
+        dragOver ? 'border-t-2 border-t-accent bg-sunken' : ''
+      } ${isFocused && !isDone ? 'bg-accent-tint/45 hover:bg-accent-tint/65' : ''}`}
     >
       {/* Subtle Hover Drag Grip */}
       {onReorder && (
         <span
           aria-hidden
           title="拖拽排序"
-          className="hidden sm:flex absolute -left-6 top-3.5 text-ink-3/60 opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
+          className="hidden sm:flex absolute -left-5 top-3.5 text-ink-3/60 opacity-0 group-hover:opacity-100 transition-opacity cursor-grab active:cursor-grabbing"
         >
           <GripVertical className="h-3.5 w-3.5" />
         </span>
@@ -154,11 +153,11 @@ export function TaskRow({
         type="button"
         onClick={() => onToggleDone(task.id)}
         aria-label={isDone ? '标为未完成' : '标为已完成'}
-        className={`mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border-[1.5px] transition-colors cursor-pointer ${
+        className={`mt-[2px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px] transition-colors cursor-pointer ${
           isDone
-            ? 'bg-accent border-accent text-on-accent'
-            : task.tier === 'core'
-              ? 'border-accent/65 bg-transparent hover:border-accent'
+            ? 'bg-accent border-accent text-on-accent animate-check-pop'
+            : isCore
+              ? 'border-accent/70 bg-transparent hover:border-accent'
               : 'border-rule-strong bg-transparent hover:border-accent'
         }`}
       >
@@ -167,7 +166,18 @@ export function TaskRow({
 
       {/* Main Column */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {coreSymbol && (
+            <span
+              aria-hidden
+              className={`num shrink-0 text-body-sm leading-none ${
+                isDone ? 'text-ink-3' : 'text-accent font-medium'
+              }`}
+            >
+              {coreSymbol}
+            </span>
+          )}
+
           {editingTitle ? (
             <input
               type="text"
@@ -182,7 +192,7 @@ export function TaskRow({
                   setEditingTitle(false);
                 }
               }}
-              className="flex-1 bg-transparent border-b border-accent text-[15px] text-ink outline-none pb-0.5 mr-3"
+              className="flex-1 bg-transparent border-b border-accent text-body text-ink outline-none pb-0.5 mr-2"
             />
           ) : (
             <button
@@ -191,35 +201,29 @@ export function TaskRow({
                 setDraftTitle(task.title);
                 setEditingTitle(true);
               }}
-              className={`truncate text-[15px] text-left cursor-text ${
+              className={`min-w-0 flex-1 truncate text-body text-left cursor-text ${
                 isDone
-                  ? 'line-through text-ink-3'
+                  ? 'line-through decoration-rule-strong text-ink-3'
                   : isFocused
                     ? 'font-semibold text-ink'
-                    : 'text-ink'
+                    : isCore
+                      ? 'font-medium text-ink'
+                      : 'font-normal text-ink-2'
               }`}
             >
               {task.title}
             </button>
           )}
 
-          {/* Dotted Leader */}
-          {!editingTitle && (
-            <span
-              aria-hidden
-              className="mx-3 flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
-            />
-          )}
-
           {/* Hover / Focus / Touch Actions */}
-          <div className="flex items-center gap-0.5 mr-2 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
+          <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
             {showFocusAction && !isDone && onFocus && (
               <button
                 type="button"
                 onClick={() => onFocus(task.id)}
                 title={isFocused ? '当前专注中' : '设为此刻专注'}
                 aria-label={isFocused ? '当前专注中' : '设为此刻专注'}
-                className={`btn-icon ${isFocused ? 'text-accent' : ''}`}
+                className={`btn-icon h-7 w-7 ${isFocused ? 'text-accent' : ''}`}
               >
                 <Crosshair className="h-3.5 w-3.5" />
               </button>
@@ -229,12 +233,12 @@ export function TaskRow({
               <button
                 type="button"
                 onClick={() => onToggleTier(task)}
-                title={task.tier === 'core' ? '降为备选' : '设为核心'}
-                aria-label={task.tier === 'core' ? '降为备选' : '设为核心'}
-                className={`btn-icon ${task.tier === 'core' ? 'text-accent' : ''}`}
+                title={isCore ? '降为备选' : '设为核心'}
+                aria-label={isCore ? '降为备选' : '设为核心'}
+                className={`btn-icon h-7 w-7 ${isCore ? 'text-accent' : ''}`}
               >
                 <Star
-                  className={`h-3.5 w-3.5 ${task.tier === 'core' ? 'fill-current' : ''}`}
+                  className={`h-3.5 w-3.5 ${isCore ? 'fill-current' : ''}`}
                 />
               </button>
             )}
@@ -244,7 +248,7 @@ export function TaskRow({
               onClick={() => setExpanded((prev) => !prev)}
               title={expanded ? '收起子步骤' : '展开子步骤'}
               aria-label={expanded ? '收起子步骤' : '展开子步骤'}
-              className={`btn-icon ${expanded ? 'text-ink' : ''}`}
+              className={`btn-icon h-7 w-7 ${expanded ? 'text-ink' : ''}`}
             >
               <ListTree className="h-3.5 w-3.5" />
             </button>
@@ -255,7 +259,7 @@ export function TaskRow({
                 onClick={() => onMoveToInbox(task.id)}
                 title="退回收集箱"
                 aria-label="退回收集箱"
-                className="btn-icon"
+                className="btn-icon h-7 w-7"
               >
                 <Inbox className="h-3.5 w-3.5" />
               </button>
@@ -266,32 +270,37 @@ export function TaskRow({
               onClick={() => onDelete(task.id)}
               title="删除任务"
               aria-label="删除任务"
-              className="btn-icon hover:text-danger"
+              className="btn-icon h-7 w-7 hover:text-danger"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* Right-aligned Tabular Duration */}
+          {/* Right-aligned Fixed-Width Tabular Duration Column */}
           <button
             type="button"
             onClick={() => setEditingDuration((prev) => !prev)}
             title="点击调整预估耗时"
-            className="num shrink-0 text-[13px] text-ink-2 hover:text-accent transition-colors cursor-pointer"
+            className={`num w-14 shrink-0 text-right text-body-sm transition-colors cursor-pointer ${
+              isDone ? 'text-ink-3' : 'text-ink-2 hover:text-accent'
+            }`}
           >
             {formatHM(task.estimatedMinutes)}
           </button>
         </div>
 
-        {/* Optional Meta Line */}
-        {metaItems.length > 0 && (
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-3">
+        {/* Optional Meta Line + Amber Postpone Chip */}
+        {(metaItems.length > 0 || task.postponedCount >= 2) && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3">
             {metaItems.map((item, index) => (
-              <span key={index} className="inline-flex items-center gap-1.5">
+              <span key={index} className="inline-flex items-center gap-2">
                 {index > 0 && <span aria-hidden>·</span>}
                 {item}
               </span>
             ))}
+            {task.postponedCount >= 2 && (
+              <StatusChip tone="amber">顺延 {task.postponedCount} 次</StatusChip>
+            )}
           </div>
         )}
 
@@ -310,17 +319,17 @@ export function TaskRow({
 
         {/* Inline Subtasks */}
         {expanded && (
-          <div className="mt-2 space-y-1 pl-0.5">
+          <div className="mt-2.5 space-y-1.5 pl-0.5">
             {task.subtasks.map((sub) => (
               <div
                 key={sub.id}
-                className="group/sub flex items-center gap-2 py-0.5 text-[13px]"
+                className="group/sub flex items-center gap-2 py-0.5 text-body-sm"
               >
                 <button
                   type="button"
                   onClick={() => onToggleSubtask(task.id, sub.id)}
                   aria-label={sub.done ? '取消完成步骤' : '完成步骤'}
-                  className={`flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border transition-colors cursor-pointer ${
+                  className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors cursor-pointer ${
                     sub.done
                       ? 'bg-accent border-accent text-on-accent'
                       : 'border-rule-strong bg-transparent hover:border-accent'
@@ -330,7 +339,9 @@ export function TaskRow({
                 </button>
                 <span
                   className={`flex-1 ${
-                    sub.done ? 'line-through text-ink-3' : 'text-ink-2'
+                    sub.done
+                      ? 'line-through decoration-rule-strong text-ink-3'
+                      : 'text-ink-2'
                   }`}
                 >
                   {sub.title}
@@ -341,7 +352,7 @@ export function TaskRow({
                   aria-label="删除子步骤"
                   className="opacity-0 group-hover/sub:opacity-100 [@media(hover:none)]:opacity-100 text-ink-3 hover:text-danger transition-opacity cursor-pointer"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ))}
@@ -352,7 +363,7 @@ export function TaskRow({
                 value={newSubtask}
                 onChange={(e) => setNewSubtask(e.target.value)}
                 placeholder="添加步骤，回车确认"
-                className="w-full bg-transparent border-b border-rule py-1 text-[13px] text-ink placeholder:text-ink-3 outline-none focus:border-accent"
+                className="w-full bg-transparent border-b border-rule py-1 text-body-sm text-ink placeholder:text-ink-3 outline-none focus:border-accent"
               />
             </form>
           </div>

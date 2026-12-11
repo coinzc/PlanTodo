@@ -55,8 +55,8 @@ export function TaskComposer({
   const coreFullAndOff = coreCount >= MAX_CORE_TASKS && !asCore;
 
   return (
-    <div className="border-b border-rule">
-      <div className="flex items-center gap-3 py-2.5">
+    <div className="mt-2 rounded-[var(--radius-ctl)] px-2.5 -mx-2.5 focus-within:bg-sunken/70 transition-colors">
+      <div className="flex items-center gap-3 min-h-[44px] py-2">
         <Plus className="h-4 w-4 shrink-0 text-ink-3" />
         <input
           type="text"
@@ -72,19 +72,19 @@ export function TaskComposer({
             }
           }}
           placeholder={placeholder}
-          className="flex-1 bg-transparent outline-none text-[15px] text-ink placeholder:text-ink-3"
+          className="flex-1 bg-transparent outline-none text-body text-ink placeholder:text-ink-3"
         />
       </div>
 
       {title.trim().length > 0 && (
-        <div className="flex flex-wrap items-center gap-4 pl-7 pb-2.5">
+        <div className="flex flex-wrap items-center gap-4 pl-7 pb-3">
           <DurationPicker value={minutes} onChange={setMinutes} />
           <button
             type="button"
             disabled={coreFullAndOff}
             title={coreFullAndOff ? '核心已满 3 项' : undefined}
             onClick={() => setAsCore((prev) => !prev)}
-            className={`inline-flex items-center gap-1 text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`inline-flex items-center gap-1 text-caption transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               asCore ? 'text-accent font-medium' : 'text-ink-3 hover:text-ink-2'
             }`}
           >
@@ -94,7 +94,7 @@ export function TaskComposer({
           <button
             type="button"
             onClick={handleSubmit}
-            className="ml-auto text-xs text-ink-3 hover:text-ink cursor-pointer"
+            className="ml-auto text-caption font-medium text-accent hover:text-accent-hover cursor-pointer"
           >
             ↵ 添加
           </button>
