@@ -7,6 +7,7 @@ import {
   getLocalDateKey,
   getTomorrowDateKey,
 } from '@/utils/date';
+import { PageLayout } from '@/components/layout/PageLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 
@@ -58,8 +59,8 @@ function InboxRow({
   const subTotal = task.subtasks.length;
 
   return (
-    <div className="group py-3 border-b border-rule">
-      <div className="flex items-baseline gap-3 text-[15px]">
+    <div className="group min-h-[44px] py-2.5 px-2.5 -mx-2.5 rounded-[var(--radius-ctl)] border-b border-rule/50 hover:bg-sunken/70 transition-colors">
+      <div className="flex items-center gap-3 text-body">
         {editingTitle ? (
           <input
             type="text"
@@ -74,7 +75,7 @@ function InboxRow({
                 setEditingTitle(false);
               }
             }}
-            className="flex-1 bg-transparent border-b border-accent text-[15px] text-ink outline-none pb-0.5"
+            className="flex-1 bg-transparent border-b border-accent text-body text-ink outline-none pb-0.5"
           />
         ) : (
           <button
@@ -83,26 +84,19 @@ function InboxRow({
               setDraftTitle(task.title);
               setEditingTitle(true);
             }}
-            className="truncate text-left text-ink cursor-text"
+            className="min-w-0 flex-1 truncate text-left text-ink font-medium cursor-text"
           >
             {task.title}
           </button>
         )}
 
-        {!editingTitle && (
-          <span
-            aria-hidden
-            className="flex-1 min-w-6 border-b border-dotted border-rule-strong translate-y-[-3px]"
-          />
-        )}
-
-        <div className="flex shrink-0 items-center gap-2 text-xs">
+        <div className="flex shrink-0 items-center gap-2 text-caption">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             title={expanded ? '收起子步骤' : '预先拆分子步骤'}
             aria-label={expanded ? '收起子步骤' : '预先拆分子步骤'}
-            className={`btn-icon ${expanded ? 'text-ink' : ''}`}
+            className={`btn-icon h-7 w-7 ${expanded ? 'text-ink' : ''}`}
           >
             <ListTree className="h-3.5 w-3.5" />
           </button>
@@ -112,7 +106,7 @@ function InboxRow({
               moveTaskToDate(task.id, todayKey, 'optional');
               pushToast(`已将「${task.title}」排入今日备选`, 'info');
             }}
-            className="text-ink-2 hover:text-ink cursor-pointer"
+            className="px-1.5 py-0.5 rounded-[4px] text-ink-2 hover:bg-surface hover:text-ink transition-colors cursor-pointer"
           >
             今天
           </button>
@@ -122,7 +116,7 @@ function InboxRow({
               moveTaskToDate(task.id, tomorrowKey, 'optional');
               pushToast(`已将「${task.title}」排入明日计划`, 'success');
             }}
-            className="text-accent hover:underline cursor-pointer"
+            className="px-1.5 py-0.5 rounded-[4px] text-accent font-medium hover:bg-accent-tint transition-colors cursor-pointer"
           >
             明天
           </button>
@@ -130,7 +124,7 @@ function InboxRow({
             type="button"
             onClick={() => deleteTask(task.id)}
             aria-label="删除收集箱任务"
-            className="btn-icon hover:text-danger"
+            className="btn-icon h-7 w-7 hover:text-danger"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -140,7 +134,7 @@ function InboxRow({
           type="button"
           onClick={() => setEditingDuration((prev) => !prev)}
           title="点击调整预估耗时"
-          className="num shrink-0 text-[13px] text-ink-2 hover:text-accent cursor-pointer"
+          className="num w-14 text-right shrink-0 text-body-sm text-ink-2 hover:text-accent transition-colors cursor-pointer"
         >
           {formatHM(task.estimatedMinutes)}
         </button>
@@ -150,7 +144,7 @@ function InboxRow({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="num mt-0.5 text-xs text-ink-3 hover:text-ink-2 cursor-pointer"
+          className="num mt-1 text-caption text-ink-3 hover:text-ink-2 cursor-pointer"
         >
           {subDone}/{subTotal} 步骤
         </button>
@@ -169,16 +163,16 @@ function InboxRow({
       )}
 
       {expanded && (
-        <div className="mt-2 space-y-1 pl-0.5">
+        <div className="mt-2.5 space-y-1.5 pl-0.5">
           {task.subtasks.map((sub) => (
             <div
               key={sub.id}
-              className="group/sub flex items-center gap-2 py-0.5 text-[13px]"
+              className="group/sub flex items-center gap-2 py-0.5 text-body-sm"
             >
               <button
                 type="button"
                 onClick={() => toggleSubtask(task.id, sub.id)}
-                className={`flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border transition-colors cursor-pointer ${
+                className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition-colors cursor-pointer ${
                   sub.done
                     ? 'bg-accent border-accent text-on-accent'
                     : 'border-rule-strong bg-transparent hover:border-accent'
@@ -188,7 +182,9 @@ function InboxRow({
               </button>
               <span
                 className={`flex-1 ${
-                  sub.done ? 'line-through text-ink-3' : 'text-ink-2'
+                  sub.done
+                    ? 'line-through decoration-rule-strong text-ink-3'
+                    : 'text-ink-2'
                 }`}
               >
                 {sub.title}
@@ -199,7 +195,7 @@ function InboxRow({
                 aria-label="删除子步骤"
                 className="opacity-0 group-hover/sub:opacity-100 [@media(hover:none)]:opacity-100 text-ink-3 hover:text-danger transition-opacity cursor-pointer"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           ))}
@@ -209,7 +205,7 @@ function InboxRow({
               value={newSubtask}
               onChange={(e) => setNewSubtask(e.target.value)}
               placeholder="预先拆出小步骤，回车确认"
-              className="w-full bg-transparent border-b border-rule py-1 text-[13px] text-ink placeholder:text-ink-3 outline-none focus:border-accent"
+              className="w-full bg-transparent border-b border-rule py-1 text-body-sm text-ink placeholder:text-ink-3 outline-none focus:border-accent"
             />
           </form>
         </div>
@@ -244,13 +240,13 @@ export function InboxView({ now }: InboxViewProps) {
   };
 
   return (
-    <div>
+    <PageLayout>
       <PageHeader title="收集箱" subtitle="想到就记，支持点击编辑与预先拆解。" />
 
-      {/* Inline Capture Row */}
-      <div className="mt-4 border-b border-rule">
-        <div className="flex items-center gap-3 py-2.5">
-          <Plus className="h-4 w-4 shrink-0 text-ink-3" />
+      {/* Elevated Quick Capture Card */}
+      <div className="card px-4 py-3 mb-6">
+        <div className="flex items-center gap-3">
+          <Plus className="h-4 w-4 shrink-0 text-accent" />
           <input
             type="text"
             data-composer-input="true"
@@ -265,17 +261,17 @@ export function InboxView({ now }: InboxViewProps) {
               }
             }}
             placeholder="记下闪过的念头或待办，回车存入..."
-            className="flex-1 bg-transparent outline-none text-[15px] text-ink placeholder:text-ink-3"
+            className="flex-1 bg-transparent outline-none text-body text-ink placeholder:text-ink-3"
           />
         </div>
 
         {title.trim().length > 0 && (
-          <div className="flex flex-wrap items-center gap-4 pl-7 pb-2.5">
+          <div className="mt-3 pt-2.5 border-t border-rule/60 flex flex-wrap items-center gap-4 pl-7">
             <DurationPicker value={minutes} onChange={setMinutes} />
             <button
               type="button"
               onClick={handleCapture}
-              className="ml-auto text-xs text-ink-3 hover:text-ink cursor-pointer"
+              className="ml-auto text-caption font-medium text-accent hover:text-accent-hover cursor-pointer"
             >
               ↵ 添加
             </button>
@@ -283,9 +279,9 @@ export function InboxView({ now }: InboxViewProps) {
         )}
       </div>
 
-      {/* Inbox Ledger Rows */}
+      {/* Inbox List */}
       {inboxTasks.length === 0 ? (
-        <p className="py-6 text-center text-[13px] text-ink-3">收集箱是空的</p>
+        <p className="py-10 text-center text-body-sm text-ink-3">收集箱是空的</p>
       ) : (
         <div>
           {inboxTasks.map((task) => (
@@ -298,6 +294,6 @@ export function InboxView({ now }: InboxViewProps) {
           ))}
         </div>
       )}
-    </div>
+    </PageLayout>
   );
 }

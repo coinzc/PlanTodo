@@ -13,6 +13,7 @@ import {
   getLocalDateKey,
 } from '@/utils/date';
 import { Dialog } from '@/components/shared/Dialog';
+import { StatusChip } from '@/components/shared/StatusChip';
 
 interface ShutdownModalProps {
   open: boolean;
@@ -162,19 +163,19 @@ export function ShutdownModal({
       {/* Top Bar */}
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="num text-xs text-ink-3">
+          <p className="num text-caption text-ink-3">
             {sortedDates.length > 1
               ? `合并收尾（${sortedDates.length} 天）· ${step}/2`
               : `晚间收尾 · ${step}/2`}
           </p>
-          <h2 id="shutdown-title" className="mt-1 flex items-baseline gap-2">
-            <span className="num text-[28px] font-light leading-none text-ink">
+          <h2 id="shutdown-title" className="mt-1 flex items-baseline gap-2.5">
+            <span className="num text-display font-medium text-ink">
               {sortedDates.length > 1
                 ? `${sortedDates[0].slice(5).replace('-', '.')} – ${dateShort}`
                 : dateShort}
             </span>
             {sortedDates.length === 1 && (
-              <span className="text-[13px] text-ink-2">{weekday}</span>
+              <span className="text-body-sm text-ink-2">{weekday}</span>
             )}
           </h2>
         </div>
@@ -192,26 +193,30 @@ export function ShutdownModal({
       {/* Step 1: Daily Recap */}
       {step === 1 && (
         <div>
-          <div className="grid grid-cols-3 divide-x divide-rule border-y border-rule py-4 mt-5">
-            <div className="pr-4">
-              <p className="text-xs text-ink-3">完成</p>
-              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+          <div className="grid grid-cols-3 gap-3 rounded-[var(--radius-card)] bg-sunken p-4 mt-5">
+            <div>
+              <p className="text-caption text-ink-3">完成</p>
+              <p className="num mt-1.5 text-display font-medium text-ink">
                 {completedTasks.length}
-                <span className="text-[13px] text-ink-3">/{dayTasks.length}</span>
+                <span className="text-body-sm font-normal text-ink-3">
+                  /{dayTasks.length}
+                </span>
               </p>
             </div>
-            <div className="px-4">
-              <p className="text-xs text-ink-3">核心</p>
-              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+            <div>
+              <p className="text-caption text-ink-3">核心</p>
+              <p className="num mt-1.5 text-display font-medium text-ink">
                 {coreCompleted.length}
-                <span className="text-[13px] text-ink-3">/{coreTasks.length}</span>
+                <span className="text-body-sm font-normal text-ink-3">
+                  /{coreTasks.length}
+                </span>
               </p>
             </div>
-            <div className="pl-4">
-              <p className="text-xs text-ink-3">时长</p>
-              <p className="num mt-1 text-[26px] font-light leading-none text-ink">
+            <div>
+              <p className="text-caption text-ink-3">时长</p>
+              <p className="num mt-1.5 text-display font-medium text-ink">
                 {formatHM(completedMinutes)}
-                <span className="text-[13px] text-ink-3">
+                <span className="text-body-sm font-normal text-ink-3">
                   /{formatHM(plannedMinutes)}
                 </span>
               </p>
@@ -220,16 +225,16 @@ export function ShutdownModal({
 
           {completedTasks.length > 0 && (
             <div className="mt-5">
-              <p className="mb-2 text-xs text-ink-3">已完成</p>
-              <ul>
+              <p className="mb-2 text-caption font-medium text-ink-3">已完成</p>
+              <ul className="divide-y divide-rule/50">
                 {completedTasks.map((t) => (
                   <li
                     key={t.id}
-                    className="flex items-center gap-2.5 py-2 border-b border-rule text-[14px]"
+                    className="flex items-center gap-2.5 py-2.5 text-body"
                   >
-                    <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <Check className="h-4 w-4 shrink-0 text-accent" />
                     <span className="flex-1 truncate text-ink-2">{t.title}</span>
-                    <span className="num text-xs text-ink-3 shrink-0">
+                    <span className="num text-caption text-ink-3 shrink-0">
                       {formatHM(t.estimatedMinutes)}
                     </span>
                   </li>
@@ -239,7 +244,7 @@ export function ShutdownModal({
           )}
 
           <div className="mt-6 flex items-center justify-between gap-3">
-            <p className="text-xs text-ink-3">
+            <p className="text-caption text-ink-3">
               {unfinishedTasks.length > 0
                 ? `还有 ${unfinishedTasks.length} 项未完成，下一步请逐条表决去向。`
                 : '所有条目都已完成。'}
@@ -260,44 +265,52 @@ export function ShutdownModal({
         <div className="mt-5 space-y-5">
           {unfinishedTasks.length > 0 ? (
             <div>
-              <p className="text-xs text-ink-3 mb-1">
+              <p className="text-caption text-ink-3 mb-2">
                 为每条未完成项选择去向（不自动顺延）：
               </p>
-              <div className="border-t border-rule">
+              <div className="divide-y divide-rule/60">
                 {unfinishedTasks.map((task) => {
                   const selected = decisions[task.id];
                   const willBeThirdOrMore =
                     selected === 'move_tomorrow' && task.postponedCount >= 2;
 
                   return (
-                    <div key={task.id} className="py-3 border-b border-rule">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-[14px] text-ink truncate">
+                    <div key={task.id} className="py-3.5 first:pt-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-body font-medium text-ink truncate">
                           {task.title}
                         </span>
-                        <span className="num text-xs text-ink-3 shrink-0">
-                          {sortedDates.length > 1 && task.plannedDate
-                            ? `${task.plannedDate.slice(5).replace('-', '.')} · `
-                            : ''}
-                          {formatHM(task.estimatedMinutes)}
-                          {task.postponedCount > 0 &&
-                            ` · 已顺延 ${task.postponedCount} 次`}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {task.postponedCount >= 2 && (
+                            <StatusChip tone="amber">
+                              已顺延 {task.postponedCount} 次
+                            </StatusChip>
+                          )}
+                          <span className="num text-caption text-ink-3">
+                            {sortedDates.length > 1 && task.plannedDate
+                              ? `${task.plannedDate.slice(5).replace('-', '.')} · `
+                              : ''}
+                            {formatHM(task.estimatedMinutes)}
+                            {task.postponedCount === 1 && ' · 顺延 1 次'}
+                          </span>
+                        </div>
                       </div>
 
-                      <div className="mt-2 inline-flex rounded-md border border-rule p-0.5">
+                      <div className="mt-2.5 inline-flex rounded-[var(--radius-ctl)] bg-sunken p-1 border border-rule/70">
                         {decisionOptions.map((opt) => {
                           const active = selected === opt.value;
                           const activeClass =
-                            opt.value === 'drop'
-                              ? 'bg-danger text-white'
-                              : 'bg-ink text-canvas';
+                            opt.value === 'move_tomorrow'
+                              ? 'bg-accent text-on-accent shadow-card'
+                              : opt.value === 'drop'
+                                ? 'bg-danger text-white shadow-card'
+                                : 'bg-ink text-canvas shadow-card';
                           return (
                             <button
                               key={opt.value}
                               type="button"
                               onClick={() => handleSetDecision(task.id, opt.value)}
-                              className={`h-7 px-3 text-xs rounded transition-colors cursor-pointer ${
+                              className={`h-7 px-3 text-caption font-medium rounded-[5px] transition-all cursor-pointer ${
                                 active
                                   ? activeClass
                                   : 'text-ink-2 hover:text-ink'
@@ -311,16 +324,16 @@ export function ShutdownModal({
 
                       {/* Anti-procrastination nudge when rolling over >= 3rd time */}
                       {willBeThirdOrMore && (
-                        <div className="mt-2.5 rounded-md bg-sunken px-3 py-2.5">
-                          <p className="text-xs text-ink-2">
+                        <div className="mt-3 rounded-[var(--radius-ctl)] bg-amber-tint px-3.5 py-3">
+                          <p className="text-caption text-amber leading-relaxed">
                             这将是第{' '}
-                            <span className="num font-semibold text-ink">
+                            <span className="num font-semibold">
                               {task.postponedCount + 1}
                             </span>{' '}
                             次顺延 — 拆出一个 0:15 就能启动的第一小步，或干脆点「放弃」？
                           </p>
                           <div className="mt-2 flex items-center gap-2">
-                            <CornerDownRight className="h-3.5 w-3.5 text-ink-3 shrink-0" />
+                            <CornerDownRight className="h-3.5 w-3.5 text-amber shrink-0" />
                             <input
                               type="text"
                               value={breakdownDrafts[task.id] ?? ''}
@@ -337,19 +350,19 @@ export function ShutdownModal({
                                 }
                               }}
                               placeholder="写下最小第一步（回车存入子步骤）"
-                              className="flex-1 bg-transparent border-b border-rule-strong py-0.5 text-xs text-ink placeholder:text-ink-3 outline-none focus:border-accent"
+                              className="flex-1 bg-transparent border-b border-amber/40 py-0.5 text-caption text-ink placeholder:text-ink-3 outline-none focus:border-amber"
                             />
                             <button
                               type="button"
                               onClick={() => handleQuickBreakdown(task.id)}
                               disabled={!(breakdownDrafts[task.id] ?? '').trim()}
-                              className="text-xs text-accent hover:underline cursor-pointer disabled:opacity-40"
+                              className="text-caption font-medium text-amber hover:underline cursor-pointer disabled:opacity-40"
                             >
                               拆入步骤
                             </button>
                           </div>
                           {task.subtasks.length > 0 && (
-                            <p className="num mt-1.5 text-[11px] text-ink-3">
+                            <p className="num mt-1.5 text-caption text-ink-3">
                               当前已有 {task.subtasks.length} 个子步骤
                             </p>
                           )}
@@ -361,14 +374,14 @@ export function ShutdownModal({
               </div>
             </div>
           ) : (
-            <p className="py-3 border-y border-rule text-[13px] text-accent">
+            <div className="rounded-[var(--radius-ctl)] bg-accent-tint px-4 py-3 text-body-sm text-accent font-medium">
               没有未完成遗留项，已全部清零。
-            </p>
+            </div>
           )}
 
           {unfinishedTasks.length > 0 && (
             <div>
-              <p className="text-xs text-ink-3 mb-2">未完成原因（可选）</p>
+              <p className="text-caption text-ink-3 mb-2">未完成原因（可选）</p>
               <div className="flex flex-wrap gap-x-4 gap-y-2">
                 {ALL_REASONS.map((reason) => {
                   const active = reasons.includes(reason);
@@ -377,10 +390,10 @@ export function ShutdownModal({
                       key={reason}
                       type="button"
                       onClick={() => toggleReason(reason)}
-                      className="inline-flex items-center gap-2 text-[13px] text-ink-2 hover:text-ink cursor-pointer"
+                      className="inline-flex items-center gap-2 text-body-sm text-ink-2 hover:text-ink cursor-pointer"
                     >
                       <span
-                        className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border transition-colors ${
+                        className={`flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
                           active
                             ? 'bg-accent border-accent text-on-accent'
                             : 'border-rule-strong bg-transparent'
@@ -399,7 +412,7 @@ export function ShutdownModal({
           <div>
             <label
               htmlFor="shutdown-note"
-              className="block text-xs text-ink-3 mb-1.5"
+              className="block text-caption text-ink-3 mb-1.5"
             >
               一句话复盘（可选）
             </label>
