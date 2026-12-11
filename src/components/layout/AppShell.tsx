@@ -25,6 +25,8 @@ interface AppShellProps {
   onChangeTab: (tab: NavTab) => void;
   onOpenShutdown: () => void;
   onOpenClock: () => void;
+  todayProgressPercent: number;
+  todayTotalCount: number;
   counts: {
     todayTodo: number;
     tomorrowTotal: number;
@@ -33,7 +35,7 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-const NAV_ITEMS: Array<{
+const MOBILE_NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
   icon: typeof SunMedium;
@@ -56,6 +58,8 @@ export function AppShell({
   onChangeTab,
   onOpenShutdown,
   onOpenClock,
+  todayProgressPercent,
+  todayTotalCount,
   counts,
   children,
 }: AppShellProps) {
@@ -98,82 +102,150 @@ export function AppShell({
     return null;
   };
 
+  const renderTabButton = (
+    id: NavTab,
+    label: string,
+    Icon: typeof SunMedium
+  ) => {
+    const active = activeTab === id;
+    const badge = getBadge(id);
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => onChangeTab(id)}
+        className={`w-full h-9 px-2.5 rounded-[var(--radius-ctl)] flex items-center gap-2.5 text-body-sm transition-all cursor-pointer ${
+          active
+            ? 'bg-nav-active text-ink font-medium shadow-card border border-rule/70'
+            : 'text-ink-2 hover:text-ink hover:bg-canvas/50 border border-transparent'
+        }`}
+      >
+        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-3'}`} />
+        <span className="truncate">{label}</span>
+        {badge !== null && (
+          <span
+            className={`num ml-auto text-caption ${
+              active ? 'text-ink-2 font-medium' : 'text-ink-3'
+            }`}
+          >
+            {badge}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  const renderActionButton = (
+    label: string,
+    Icon: typeof SunMedium,
+    onClick: () => void,
+    shortcut?: string
+  ) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full h-9 px-2.5 rounded-[var(--radius-ctl)] flex items-center gap-2.5 text-body-sm text-ink-2 hover:text-ink hover:bg-canvas/50 border border-transparent transition-colors cursor-pointer"
+    >
+      <Icon className="h-4 w-4 shrink-0 text-ink-3" />
+      <span className="truncate">{label}</span>
+      {shortcut && (
+        <span className="num ml-auto text-caption text-ink-3/80">{shortcut}</span>
+      )}
+    </button>
+  );
+
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-canvas text-ink">
       {/* Desktop Top Immersive Drag Region (Electron titleBarOverlay) */}
       {isDesktop && (
         <div
           aria-hidden
-          className="drag-region hidden md:block fixed top-0 left-[200px] right-0 h-[34px] z-20"
+          className="drag-region hidden md:block fixed top-0 left-[216px] right-0 h-[34px] z-20"
         />
       )}
 
-      {/* Desktop Narrow Sidebar (200px) */}
-      <aside className="hidden md:flex md:w-[200px] md:fixed md:inset-y-0 bg-sunken border-r border-rule flex-col px-3 py-5">
+      {/* Desktop Warm Sidebar (216px) */}
+      <aside className="hidden md:flex md:w-[216px] md:fixed md:inset-y-0 bg-sunken border-r border-rule/80 flex-col px-3.5 py-5">
         {/* Brand (draggable in Electron) */}
         <div
-          className={`flex items-center gap-2 px-2 mb-6 ${
+          className={`flex items-center gap-2.5 px-2 mb-6 ${
             isDesktop ? 'drag-region pt-1' : ''
           }`}
         >
           <img
             src="./icon.png"
             alt="PlanTodo"
-            className="h-[22px] w-[22px] rounded-[5px] object-cover"
+            className="h-6 w-6 rounded-[6px] object-cover shadow-card"
           />
-          <span className="text-[14px] font-semibold text-ink tracking-tight">
-            PlanTodo
-          </span>
+          <div className="leading-none">
+            <span className="text-body font-semibold text-ink tracking-tight">
+              PlanTodo
+            </span>
+          </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="space-y-0.5" aria-label="主导航">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            const badge = getBadge(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onChangeTab(item.id)}
-                className={`relative w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-nav-active text-ink font-semibold before:absolute before:left-0 before:top-2 before:bottom-2 before:w-0.5 before:rounded-r before:bg-accent'
-                    : 'text-ink-2 hover:text-ink'
-                }`}
-              >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : ''}`} />
-                <span className="truncate">{item.label}</span>
-                {badge !== null && (
-                  <span className="num ml-auto text-xs text-ink-3">{badge}</span>
-                )}
-              </button>
-            );
-          })}
+        {/* Grouped Navigation */}
+        <nav className="space-y-5 flex-1 overflow-y-auto" aria-label="主导航">
+          <div>
+            <div className="px-2.5 mb-1.5 text-caption font-medium text-ink-3">
+              每日闭环
+            </div>
+            <div className="space-y-0.5">
+              {renderTabButton('today', '今日执行', SunMedium)}
+              {renderTabButton('tomorrow', '规划明天', CalendarClock)}
+              {renderActionButton('晚间收尾', Sunset, onOpenShutdown)}
+            </div>
+          </div>
+
+          <div>
+            <div className="px-2.5 mb-1.5 text-caption font-medium text-ink-3">
+              整理
+            </div>
+            <div className="space-y-0.5">
+              {renderTabButton('inbox', '收集箱', Inbox)}
+              {renderTabButton('review', '复盘统计', BarChart3)}
+            </div>
+          </div>
+
+          <div>
+            <div className="px-2.5 mb-1.5 text-caption font-medium text-ink-3">
+              工具
+            </div>
+            <div className="space-y-0.5">
+              {renderActionButton('全屏时钟', Clock, onOpenClock, 'C')}
+              {renderTabButton('settings', '设置', Settings)}
+            </div>
+          </div>
         </nav>
 
-        {/* Bottom Actions */}
-        <div className="mt-auto space-y-0.5">
+        {/* Bottom Mini Daily Progress + Utility Icons */}
+        <div className="mt-auto pt-4 border-t border-rule/80 space-y-3">
           <button
             type="button"
-            onClick={onOpenClock}
-            className="w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-nav-active/70 transition-colors cursor-pointer"
+            onClick={() => onChangeTab('today')}
+            className="w-full px-2 py-1.5 rounded-[var(--radius-ctl)] text-left hover:bg-canvas/50 transition-colors cursor-pointer"
           >
-            <Clock className="h-4 w-4 shrink-0" />
-            <span>全屏时钟</span>
+            <div className="flex items-center justify-between text-caption">
+              <span className="text-ink-2 font-medium">
+                今日 <span className="num text-ink">{todayProgressPercent}%</span>
+              </span>
+              <span className="num text-ink-3">
+                {todayTotalCount === 0
+                  ? '待规划'
+                  : counts.todayTodo === 0
+                    ? '已清零'
+                    : `剩 ${counts.todayTodo} 项`}
+              </span>
+            </div>
+            <div className="mt-1.5 h-1 w-full rounded-full bg-rule overflow-hidden">
+              <div
+                className="h-full rounded-full bg-accent transition-all duration-300"
+                style={{ width: `${todayProgressPercent}%` }}
+              />
+            </div>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenShutdown}
-            className="w-full h-9 px-2.5 rounded-md flex items-center gap-2.5 text-[13px] text-ink-2 hover:text-ink hover:bg-nav-active/70 transition-colors cursor-pointer"
-          >
-            <Sunset className="h-4 w-4 shrink-0" />
-            <span>晚间收尾</span>
-          </button>
-
-          <div className="flex items-center gap-1 px-1 pt-3 mt-3 border-t border-rule">
+          <div className="flex items-center gap-1 px-1">
             <button
               type="button"
               onClick={toggleTheme}
@@ -222,7 +294,7 @@ export function AppShell({
 
       {/* Mobile / Narrow Window Top Header */}
       <header
-        className={`sticky top-0 z-30 flex items-center justify-between bg-canvas border-b border-rule h-12 px-4 md:hidden ${
+        className={`sticky top-0 z-30 flex items-center justify-between bg-canvas/95 backdrop-blur-xs border-b border-rule h-12 px-4 md:hidden ${
           isDesktop ? 'drag-region pr-36' : ''
         }`}
       >
@@ -230,9 +302,9 @@ export function AppShell({
           <img
             src="./icon.png"
             alt="PlanTodo"
-            className="h-5 w-5 rounded-[4px] object-cover"
+            className="h-5 w-5 rounded-[5px] object-cover"
           />
-          <span className="text-[14px] font-semibold text-ink">PlanTodo</span>
+          <span className="text-body font-semibold text-ink">PlanTodo</span>
         </div>
 
         <div className="no-drag flex items-center gap-1">
@@ -297,19 +369,15 @@ export function AppShell({
         </div>
       </header>
 
-      {/* Main Content Area (Single Column Centered 720px) */}
-      <main className="flex-1 md:pl-[200px] pb-24 md:pb-12">
-        <div className="mx-auto max-w-[720px] px-5 py-8 md:px-10 md:py-12">
-          {children}
-        </div>
-      </main>
+      {/* Main Content Area (Width & Rail handled per view by PageLayout) */}
+      <main className="flex-1 md:pl-[216px] pb-24 md:pb-12">{children}</main>
 
       {/* Mobile Bottom Nav */}
       <nav
-        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around bg-canvas border-t border-rule py-1.5 md:hidden"
+        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around bg-surface/95 backdrop-blur-xs border-t border-rule py-1.5 md:hidden"
         aria-label="移动端导航"
       >
-        {NAV_ITEMS.map((item) => {
+        {MOBILE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
@@ -317,7 +385,7 @@ export function AppShell({
               key={item.id}
               type="button"
               onClick={() => onChangeTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[11px] font-medium cursor-pointer ${
+              className={`flex flex-col items-center gap-0.5 px-2.5 py-1 text-caption font-medium cursor-pointer ${
                 active ? 'text-accent' : 'text-ink-3'
               }`}
             >
@@ -337,7 +405,7 @@ export function AppShell({
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className="flex items-center gap-2.5 rounded-md bg-ink text-canvas px-3.5 py-2 text-[13px] shadow-lg"
+              className="flex items-center gap-2.5 rounded-[var(--radius-ctl)] bg-ink text-canvas px-3.5 py-2 text-body-sm shadow-popover"
             >
               <ToastIcon tone={toast.tone} />
               <span>{toast.message}</span>
@@ -359,7 +427,7 @@ export function AppShell({
                 aria-label="关闭提示"
                 className="ml-0.5 opacity-70 hover:opacity-100 cursor-pointer"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
           ))}

@@ -117,6 +117,8 @@ export function App() {
         onChangeTab={setActiveTab}
         onOpenShutdown={() => setShutdownDates([todayKey])}
         onOpenClock={() => openClock()}
+        todayProgressPercent={todayProgressPercent}
+        todayTotalCount={todaySummary.totalCount}
         counts={counts}
       >
         {activeTab === 'today' && (
