@@ -190,8 +190,8 @@ function broadcastDesktopState() {
 function applyTitleBarTheme(isDark) {
   currentIsDark = Boolean(isDark);
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const bg = currentIsDark ? '#121614' : '#FFFFFF';
-  const symbol = currentIsDark ? '#BAC4BF' : '#3C4641';
+  const bg = currentIsDark ? '#111513' : '#FAF8F4';
+  const symbol = currentIsDark ? '#BCC6C1' : '#4A514D';
   mainWindow.setBackgroundColor(bg);
   if (typeof mainWindow.setTitleBarOverlay === 'function') {
     try {
@@ -346,8 +346,8 @@ function createMainWindow() {
   trayHintShown = saved.trayHintShown;
   nativeTheme.themeSource = currentIsDark ? 'dark' : 'light';
 
-  const initialBg = currentIsDark ? '#121614' : '#FFFFFF';
-  const initialSymbol = currentIsDark ? '#BAC4BF' : '#3C4641';
+  const initialBg = currentIsDark ? '#111513' : '#FAF8F4';
+  const initialSymbol = currentIsDark ? '#BCC6C1' : '#4A514D';
   const winIcon = loadNativeIcon('icon.png');
 
   mainWindow = new BrowserWindow({

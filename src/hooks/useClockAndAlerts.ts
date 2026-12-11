@@ -48,7 +48,7 @@ export function useClockAndAlerts(): Date {
       root.classList.toggle('dark', isDark);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', isDark ? '#121614' : '#FFFFFF');
+        themeMeta.setAttribute('content', isDark ? '#111513' : '#FAF8F4');
       }
       window.planDesktop?.syncTheme(settings.theme, isDark);
     };

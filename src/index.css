@@ -1,41 +1,62 @@
 @import "tailwindcss";
 
 :root {
-  --c-canvas: #FFFFFF;      /* 页面底色 */
-  --c-sunken: #F5F7F6;      /* 侧栏、输入框、悬停行、此刻专注块 */
+  /* 宣纸 · 松烟 · 琥珀（浅色） */
+  --c-canvas: #FAF8F4;      /* 暖宣纸页面底色 */
+  --c-surface: #FFFFFF;     /* 卡片 / 弹窗 / 专注卡浮起面 */
+  --c-sunken: #F2EFE9;      /* 侧栏 / 输入框 / 悬停行 */
   --c-nav-active: #FFFFFF;  /* 侧栏激活项浮起面 */
-  --c-ink: #17201C;         /* 主文字 */
-  --c-ink-2: #3C4641;       /* 次要文字 */
-  --c-ink-3: #626D67;       /* 弱化 / 标签 */
-  --c-rule: #E6E9E7;        /* 细分隔线 */
-  --c-rule-strong: #BFC7C3; /* 点线、勾选框描边、合计线 */
-  --c-accent: #2F5D50;
-  --c-accent-hover: #244A40;
-  --c-accent-tint: #EEF4F1;
+  --c-ink: #1E2320;         /* 暖墨主文字 */
+  --c-ink-2: #4A514D;       /* 次要文字 */
+  --c-ink-3: #666C67;       /* 标签 / 辅助（对比度 >= 4.6:1） */
+  --c-rule: #ECE8E1;        /* 暖灰细分隔线 */
+  --c-rule-strong: #CFC9BF; /* 描边 / 勾选框 / 合计双线 */
+  --c-accent: #2E5E4E;      /* 松针绿：行动与完成 */
+  --c-accent-hover: #244B3E;
+  --c-accent-tint: #E8F0EB;
   --c-on-accent: #FFFFFF;
-  --c-danger: #B8382E;
-  --c-danger-tint: #FBEEEC;
+  --c-amber: #965D0E;       /* 琥珀赭：时间压力与提醒（对比度 >= 4.8:1） */
+  --c-amber-bar: #C88A2B;   /* 琥珀图元 / 斜纹 / 柱条色 */
+  --c-amber-tint: #FBF1E1;
+  --c-danger: #B4432E;      /* 朱砂：超载 / 删除 / 放弃 */
+  --c-danger-tint: #F9EAE5;
+
+  /* 层次与圆角 */
+  --shadow-1: 0 1px 2px rgba(30, 35, 32, 0.04), 0 1px 1px rgba(30, 35, 32, 0.03);
+  --shadow-2: 0 8px 24px rgba(30, 35, 32, 0.08), 0 2px 6px rgba(30, 35, 32, 0.04);
+  --radius-card: 10px;
+  --radius-ctl: 6px;
 }
 
 .dark {
-  --c-canvas: #121614;
-  --c-sunken: #1A1F1C;
-  --c-nav-active: #232B27;
-  --c-ink: #E7ECE9;
-  --c-ink-2: #BAC4BF;
-  --c-ink-3: #8E9B94;
-  --c-rule: #262C29;
-  --c-rule-strong: #424E48;
-  --c-accent: #7FB5A2;
-  --c-accent-hover: #96C4B3;
-  --c-accent-tint: rgba(127, 181, 162, 0.10);
+  /* 松烟墨绿（深色） */
+  --c-canvas: #111513;
+  --c-surface: #181D1A;
+  --c-sunken: #151A17;
+  --c-nav-active: #222A26;
+  --c-ink: #E9EDEA;
+  --c-ink-2: #BCC6C1;
+  --c-ink-3: #8F9C95;
+  --c-rule: #242B27;
+  --c-rule-strong: #3E4A44;
+  --c-accent: #86C2AC;
+  --c-accent-hover: #9BCDBB;
+  --c-accent-tint: rgba(134, 194, 172, 0.12);
   --c-on-accent: #0F1412;
-  --c-danger: #E0695E;
-  --c-danger-tint: rgba(224, 105, 94, 0.12);
+  --c-amber: #D9A75A;
+  --c-amber-bar: #D9A75A;
+  --c-amber-tint: rgba(217, 167, 90, 0.14);
+  --c-danger: #E07A66;
+  --c-danger-tint: rgba(224, 122, 102, 0.14);
+
+  /* 深色模式改以表面提亮 + 1px 描边表达层次 */
+  --shadow-1: none;
+  --shadow-2: 0 12px 28px rgba(0, 0, 0, 0.36);
 }
 
 @theme inline {
   --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
   --color-sunken: var(--c-sunken);
   --color-nav-active: var(--c-nav-active);
   --color-ink: var(--c-ink);
@@ -47,8 +68,30 @@
   --color-accent-hover: var(--c-accent-hover);
   --color-accent-tint: var(--c-accent-tint);
   --color-on-accent: var(--c-on-accent);
+  --color-amber: var(--c-amber);
+  --color-amber-bar: var(--c-amber-bar);
+  --color-amber-tint: var(--c-amber-tint);
   --color-danger: var(--c-danger);
   --color-danger-tint: var(--c-danger-tint);
+
+  --shadow-card: var(--shadow-1);
+  --shadow-popover: var(--shadow-2);
+
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-title: 16px;
+  --text-title--line-height: 24px;
+  --text-h2: 20px;
+  --text-h2--line-height: 28px;
+  --text-display: 28px;
+  --text-display--line-height: 32px;
+  --text-hero: 44px;
+  --text-hero--line-height: 44px;
+
   --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-num: "Plus Jakarta Sans Variable", "Inter Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: var(--font-num);
@@ -89,8 +132,23 @@
     font-feature-settings: "tnum" 1;
   }
 
+  .card {
+    background-color: var(--c-surface);
+    border: 1px solid var(--c-rule);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-1);
+  }
+
+  .popover {
+    background-color: var(--c-surface);
+    border: 1px solid var(--c-rule);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-2);
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 h-8 px-3 text-body-sm font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed;
+    border-radius: var(--radius-ctl);
   }
 
   .btn-primary {
@@ -106,17 +164,27 @@
   }
 
   .btn-icon {
-    @apply inline-flex items-center justify-center w-7 h-7 rounded-md text-ink-3 hover:bg-sunken hover:text-ink transition-colors cursor-pointer;
+    @apply inline-flex items-center justify-center w-8 h-8 text-ink-3 hover:bg-sunken hover:text-ink transition-colors cursor-pointer;
+    border-radius: var(--radius-ctl);
   }
 
   .field {
-    @apply h-9 w-full rounded-md bg-sunken px-3 text-[14px] text-ink placeholder:text-ink-3 outline-none focus:ring-1 focus:ring-accent;
+    @apply h-9 w-full bg-sunken px-3 text-body text-ink placeholder:text-ink-3 outline-none border border-transparent focus:border-accent/50 focus:bg-surface transition-colors;
+    border-radius: var(--radius-ctl);
   }
 
   .hatch {
     background-image: repeating-linear-gradient(
       45deg,
       var(--c-rule-strong) 0 2px,
+      transparent 2px 6px
+    );
+  }
+
+  .hatch-amber {
+    background-image: repeating-linear-gradient(
+      45deg,
+      var(--c-amber-bar) 0 2px,
       transparent 2px 6px
     );
   }
@@ -128,6 +196,22 @@
   .no-drag {
     -webkit-app-region: no-drag;
   }
+}
+
+@keyframes check-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-check-pop {
+  animation: check-pop 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes clock-flip-top {
