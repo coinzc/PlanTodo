@@ -117,7 +117,7 @@ export function AppShell({
         className={`w-full h-9 px-2.5 rounded-[var(--radius-ctl)] flex items-center gap-2.5 text-body-sm transition-all cursor-pointer ${
           active
             ? 'bg-nav-active text-ink font-medium shadow-card border border-rule/70'
-            : 'text-ink-2 hover:text-ink hover:bg-canvas/50 border border-transparent'
+            : 'text-ink-2 hover:text-ink hover:bg-nav-active/55 border border-transparent'
         }`}
       >
         <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-ink-3'}`} />
@@ -144,7 +144,7 @@ export function AppShell({
     <button
       type="button"
       onClick={onClick}
-      className="w-full h-9 px-2.5 rounded-[var(--radius-ctl)] flex items-center gap-2.5 text-body-sm text-ink-2 hover:text-ink hover:bg-canvas/50 border border-transparent transition-colors cursor-pointer"
+      className="w-full h-9 px-2.5 rounded-[var(--radius-ctl)] flex items-center gap-2.5 text-body-sm text-ink-2 hover:text-ink hover:bg-nav-active/55 border border-transparent transition-colors cursor-pointer"
     >
       <Icon className="h-4 w-4 shrink-0 text-ink-3" />
       <span className="truncate">{label}</span>
@@ -223,7 +223,7 @@ export function AppShell({
           <button
             type="button"
             onClick={() => onChangeTab('today')}
-            className="w-full px-2 py-1.5 rounded-[var(--radius-ctl)] text-left hover:bg-canvas/50 transition-colors cursor-pointer"
+            className="w-full px-2 py-1.5 rounded-[var(--radius-ctl)] text-left hover:bg-nav-active/55 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-caption">
               <span className="text-ink-2 font-medium">
