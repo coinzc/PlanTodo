@@ -35,6 +35,11 @@ export function MiniFocusBar({
       ? defaultMin * 60
       : 0;
   const isRunningThisTask = running && isSameTimerTask;
+  const isLastFiveMinutes =
+    isRunningThisTask &&
+    mode === 'countdown' &&
+    displaySeconds > 0 &&
+    displaySeconds <= 5 * 60;
 
   const handleTogglePlay = () => {
     if (!task) return;
@@ -55,7 +60,7 @@ export function MiniFocusBar({
             alt="PlanTodo"
             className="h-3.5 w-3.5 rounded-[3px] shrink-0"
           />
-          <span className="text-[11px] font-medium text-ink-3 truncate">
+          <span className="text-caption font-medium text-ink-3 truncate">
             此刻专注
           </span>
         </div>
@@ -74,13 +79,17 @@ export function MiniFocusBar({
       {/* Main Compact Focus Strip */}
       {task ? (
         <div className="flex items-center justify-between gap-2.5">
-          <p className="truncate text-[13px] font-medium text-ink flex-1 min-w-0">
+          <p className="truncate text-body-sm font-medium text-ink flex-1 min-w-0">
             {task.title}
           </p>
 
           <span
-            className={`num text-[20px] font-light leading-none shrink-0 ${
-              isRunningThisTask ? 'text-accent' : 'text-ink'
+            className={`num text-h2 font-light leading-none shrink-0 ${
+              isLastFiveMinutes
+                ? 'text-amber'
+                : isRunningThisTask
+                  ? 'text-accent'
+                  : 'text-ink'
             }`}
           >
             {formatSecondsClock(displaySeconds)}
@@ -113,11 +122,11 @@ export function MiniFocusBar({
         </div>
       ) : (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-ink-3 truncate">今日条目已全部清空</p>
+          <p className="text-caption text-ink-3 truncate">今日条目已全部清空</p>
           <button
             type="button"
             onClick={onExitMini}
-            className="no-drag btn btn-ghost h-7 px-2 text-xs"
+            className="no-drag btn btn-ghost h-7 px-2 text-caption"
           >
             展开
           </button>

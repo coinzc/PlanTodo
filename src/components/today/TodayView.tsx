@@ -4,6 +4,7 @@ import type { Task, TaskTier } from '@/types/domain';
 import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import { formatFriendlyDate, getLocalDateKey } from '@/utils/date';
 import { getDayBudgetSummary } from '@/utils/metrics';
+import { PageLayout } from '@/components/layout/PageLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { TotalsRow } from '@/components/shared/TotalsRow';
@@ -12,6 +13,7 @@ import { TaskComposer } from '@/components/shared/TaskComposer';
 import { CoreSwapModal } from '@/components/shared/CoreSwapModal';
 import { DayPacingBar } from '@/components/today/DayPacingBar';
 import { FocusNowCard } from '@/components/today/FocusNowCard';
+import { TodayRail } from '@/components/today/TodayRail';
 
 interface TodayViewProps {
   now: Date;
@@ -39,6 +41,7 @@ export function TodayView({
   const toggleTaskDone = usePlanStore((s) => s.toggleTaskDone);
   const deleteTask = usePlanStore((s) => s.deleteTask);
   const moveTaskToInbox = usePlanStore((s) => s.moveTaskToInbox);
+  const moveTaskToDate = usePlanStore((s) => s.moveTaskToDate);
   const addSubtask = usePlanStore((s) => s.addSubtask);
   const toggleSubtask = usePlanStore((s) => s.toggleSubtask);
   const deleteSubtask = usePlanStore((s) => s.deleteSubtask);
@@ -74,6 +77,11 @@ export function TodayView({
     ? optionalTasks.filter((t) => t.status !== 'done')
     : optionalTasks;
 
+  const coreIndexMap = new Map<string, number>();
+  coreTasks.forEach((task, idx) => {
+    coreIndexMap.set(task.id, idx + 1);
+  });
+
   const remainingTasks = todayTasks
     .filter((t) => t.status === 'todo')
     .sort((a, b) => (a.tier === b.tier ? 0 : a.tier === 'core' ? -1 : 1));
@@ -82,6 +90,10 @@ export function TodayView({
     remainingTasks.find((t) => t.id === dayPlan?.activeTaskId) ??
     remainingTasks[0] ??
     null;
+
+  const inboxTodos = tasks.filter(
+    (t) => t.bucket === 'inbox' && t.status === 'todo'
+  );
 
   const summary = getDayBudgetSummary(todayTasks, budgetMinutes);
   const unclosedPastDates = getUnclosedPastDates(todayKey);
@@ -144,14 +156,41 @@ export function TodayView({
     setSwapCandidate(null);
   };
 
+  const handleQuickAddInbox = (taskId: string) => {
+    const res = moveTaskToDate(taskId, todayKey, 'optional');
+    if (res.ok) {
+      pushToast('已从收集箱排入今日备选', 'success');
+    }
+  };
+
   const coreDone = coreTasks.filter((t) => t.status === 'done').length;
   const optDone = optionalTasks.filter((t) => t.status === 'done').length;
 
+  const rail = (
+    <TodayRail
+      now={now}
+      dayStartHour={settings.dayStartHour}
+      dayEndHour={settings.dayEndHour}
+      checkinTimes={settings.checkinTimes}
+      shutdownReminderTime={settings.shutdownReminderTime}
+      completedMinutes={summary.effectiveCompletedMinutes}
+      plannedMinutes={summary.totalMinutes}
+      budgetMinutes={budgetMinutes}
+      coreDone={coreDone}
+      coreTotal={coreTasks.length}
+      inboxPreview={inboxTodos.slice(0, 3)}
+      inboxTotalCount={inboxTodos.length}
+      onQuickAddInboxToToday={handleQuickAddInbox}
+      onOpenClockFocus={onOpenClockFocus}
+      onOpenShutdown={() => onOpenShutdown([todayKey])}
+    />
+  );
+
   return (
-    <div>
+    <PageLayout rail={rail}>
       <PageHeader
         dateKey={todayKey}
-        subtitle={`${weekday} · 今日${isClosedOut ? ' · 已收尾（改动将同步复盘）' : ''}`}
+        subtitle={`${weekday} · 今日执行${isClosedOut ? ' · 已收尾' : ''}`}
         actions={
           <div className="flex items-center gap-1">
             {summary.completedCount > 0 && (
@@ -176,7 +215,7 @@ export function TodayView({
             <button
               type="button"
               onClick={() => onOpenShutdown([todayKey])}
-              className="btn btn-ghost"
+              className="btn btn-ghost xl:hidden"
             >
               <Sunset className="h-3.5 w-3.5" />
               {isClosedOut ? '重新收尾 →' : '晚间收尾 →'}
@@ -187,9 +226,9 @@ export function TodayView({
 
       {/* Multi-day Unclosed Past Recovery Notice */}
       {unclosedPastDates.length > 0 && unclosedPastCount > 0 && (
-        <div className="flex items-center justify-between gap-3 py-2.5 border-b border-rule text-[13px]">
-          <span className="flex items-center gap-2 text-ink-2">
-            <History className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-[var(--radius-card)] bg-amber-tint px-4 py-3 text-body-sm">
+          <span className="flex items-center gap-2 text-amber font-medium">
+            <History className="h-4 w-4 shrink-0" />
             {unclosedPastDates.length === 1
               ? `${formatFriendlyDate(unclosedPastDates[0])} 还有 ${unclosedPastCount} 项未收尾`
               : `过去 ${unclosedPastDates.length} 天累计有 ${unclosedPastCount} 项未收尾`}
@@ -197,14 +236,14 @@ export function TodayView({
           <button
             type="button"
             onClick={() => onOpenShutdown(unclosedPastDates)}
-            className="btn btn-ghost text-accent shrink-0"
+            className="btn bg-surface text-amber hover:bg-canvas shrink-0 shadow-card"
           >
             {unclosedPastDates.length > 1 ? '合并收尾' : '立即收尾'}
           </button>
         </div>
       )}
 
-      {/* Dual-Track Day Pacing Bar (uses effectiveCompletedMinutes with focus & subtask partial credit) */}
+      {/* Dual-Track Day Pacing Bar */}
       <DayPacingBar
         now={now}
         dayStartHour={settings.dayStartHour}
@@ -215,15 +254,15 @@ export function TodayView({
       />
 
       {todayTasks.length === 0 ? (
-        <div className="mt-10">
-          <div className="py-8 text-center">
-            <h2 className="text-[15px] font-semibold text-ink">
+        <div className="mt-8">
+          <div className="card py-10 px-6 text-center">
+            <h2 className="text-title font-semibold text-ink">
               今天还没有条目
             </h2>
-            <p className="mt-1 text-[13px] text-ink-3">
+            <p className="mt-1.5 text-body-sm text-ink-3">
               可以直接记下今天的 1–3 件核心事，或载入示例数据体验完整流程。
             </p>
-            <div className="mt-4 flex items-center justify-center gap-2">
+            <div className="mt-5 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -244,7 +283,7 @@ export function TodayView({
             </div>
           </div>
 
-          <div className="mt-4 border-t border-rule">
+          <div className="mt-5">
             <TaskComposer
               dateKey={todayKey}
               coreCount={coreTasks.length}
@@ -279,6 +318,7 @@ export function TodayView({
                 <TaskRow
                   key={task.id}
                   task={task}
+                  coreIndex={coreIndexMap.get(task.id)}
                   isFocused={activeTask?.id === task.id}
                   showFocusAction
                   onToggleDone={toggleTaskDone}
@@ -374,6 +414,6 @@ export function TodayView({
         }
         onClose={() => setSwapCandidate(null)}
       />
-    </div>
+    </PageLayout>
   );
 }
