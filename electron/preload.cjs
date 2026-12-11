@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('planDesktop', {
   toggleFullScreen: () => ipcRenderer.invoke('desktop:toggle-fullscreen'),
   setFullScreen: (flag) => ipcRenderer.invoke('desktop:set-fullscreen', Boolean(flag)),
   syncTheme: (mode, isDark) => ipcRenderer.send('desktop:sync-theme', { mode, isDark }),
+  setTitleBarOverlay: (overlay) =>
+    ipcRenderer.send('desktop:set-titlebar-overlay', overlay),
   updateTrayTooltip: (text) => ipcRenderer.send('desktop:update-tray-tooltip', text),
   chooseBackupDir: () => ipcRenderer.invoke('desktop:choose-backup-dir'),
   writeAutoBackup: (dirPath, jsonContent, dateKey) =>

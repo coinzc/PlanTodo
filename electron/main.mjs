@@ -64,6 +64,7 @@ let isMiniMode = false;
 let isFullScreen = false;
 let normalBounds = null;
 let currentIsDark = false;
+let titleBarOverride = null;
 let trayHintShown = false;
 let currentTrayTooltip = `PlanTodo · 日计（${SHORTCUT_LABEL} 唤起）`;
 
@@ -187,11 +188,8 @@ function broadcastDesktopState() {
   mainWindow.webContents.send('desktop:state-changed', getDesktopStatePayload());
 }
 
-function applyTitleBarTheme(isDark) {
-  currentIsDark = Boolean(isDark);
+function applyTitleBarColors(bg, symbol) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const bg = currentIsDark ? '#111513' : '#FAF8F4';
-  const symbol = currentIsDark ? '#BCC6C1' : '#4A514D';
   mainWindow.setBackgroundColor(bg);
   if (typeof mainWindow.setTitleBarOverlay === 'function') {
     try {
@@ -204,6 +202,37 @@ function applyTitleBarTheme(isDark) {
       // Non-Windows or unsupported overlay
     }
   }
+}
+
+function applyTitleBarTheme(isDark) {
+  currentIsDark = Boolean(isDark);
+  if (titleBarOverride) {
+    applyTitleBarColors(titleBarOverride.color, titleBarOverride.symbolColor);
+    return;
+  }
+  const bg = currentIsDark ? '#111513' : '#FAF8F4';
+  const symbol = currentIsDark ? '#BCC6C1' : '#4A514D';
+  applyTitleBarColors(bg, symbol);
+}
+
+function setTitleBarOverride(override) {
+  if (
+    override &&
+    typeof override === 'object' &&
+    typeof override.color === 'string' &&
+    /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(override.color) &&
+    typeof override.symbolColor === 'string' &&
+    /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(override.symbolColor)
+  ) {
+    titleBarOverride = {
+      color: override.color,
+      symbolColor: override.symbolColor,
+    };
+    applyTitleBarColors(titleBarOverride.color, titleBarOverride.symbolColor);
+    return;
+  }
+  titleBarOverride = null;
+  applyTitleBarTheme(currentIsDark);
 }
 
 function setAlwaysOnTop(nextValue) {
@@ -469,6 +498,10 @@ function registerIpcHandlers() {
     }
     applyTitleBarTheme(Boolean(payload.isDark));
     saveWindowState();
+  });
+
+  ipcMain.on('desktop:set-titlebar-overlay', (_event, payload) => {
+    setTitleBarOverride(payload);
   });
 
   ipcMain.on('desktop:update-tray-tooltip', (_event, tooltipText) => {

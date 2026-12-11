@@ -23,6 +23,9 @@ export interface PlanDesktopApi {
   toggleFullScreen: () => Promise<DesktopBridgeState>;
   setFullScreen: (flag: boolean) => Promise<DesktopBridgeState>;
   syncTheme: (mode: ThemeMode, isDark: boolean) => void;
+  setTitleBarOverlay?: (
+    overlay: { color: string; symbolColor: string } | null
+  ) => void;
   updateTrayTooltip: (text: string) => void;
   chooseBackupDir: () => Promise<string | null>;
   writeAutoBackup: (

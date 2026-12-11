@@ -47,6 +47,7 @@ export function FullscreenClockOverlay({
   onClose,
 }: FullscreenClockOverlayProps) {
   const [prefs, setPrefs] = useState<ClockPreferences>(loadClockPreferences);
+  const theme = getClockTheme(prefs.themeId);
   const [now, setNow] = useState<Date>(() => new Date());
   const [toolbarVisible, setToolbarVisible] = useState(false);
   const [openMenu, setOpenMenu] = useState<'mode' | 'theme' | null>(null);
@@ -121,6 +122,24 @@ export function FullscreenClockOverlay({
       wakeLockRef.current = null;
     };
   }, [open]);
+
+  // Sync Electron Windows titleBarOverlay colors with active clock theme
+  useEffect(() => {
+    const setOverlay = window.planDesktop?.setTitleBarOverlay;
+    if (!setOverlay) return;
+    if (!open) {
+      setOverlay(null);
+      return;
+    }
+    if (theme.id === 'auto') {
+      setOverlay(null);
+    } else {
+      setOverlay({ color: theme.bg, symbolColor: theme.muted });
+    }
+    return () => {
+      setOverlay(null);
+    };
+  }, [open, theme.id, theme.bg, theme.muted]);
 
   // Sync fullscreen state (Electron IPC or Web Fullscreen API)
   useEffect(() => {
@@ -242,7 +261,6 @@ export function FullscreenClockOverlay({
 
   if (!open) return null;
 
-  const theme = getClockTheme(prefs.themeId);
   const rawHours = now.getHours();
   const ampm = rawHours >= 12 ? 'PM' : 'AM';
   const displayHours = prefs.use12Hour ? rawHours % 12 || 12 : rawHours;
@@ -266,12 +284,12 @@ export function FullscreenClockOverlay({
       aria-modal="true"
       aria-label="全屏时钟"
     >
-      {/* Top Bar: Return button + Auto-fading Hint */}
-      <div className="relative flex h-14 items-center justify-between px-6">
+      {/* Top Bar: Return button + Auto-fading Hint (draggable in windowed Electron) */}
+      <div className="drag-region relative flex h-14 items-center justify-between px-6">
         <button
           type="button"
           onClick={() => void handleCloseAll()}
-          className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-opacity cursor-pointer ${
+          className={`no-drag inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-opacity cursor-pointer ${
             toolbarVisible ? 'opacity-85 hover:opacity-100' : 'opacity-0 hover:opacity-75'
           }`}
           style={{ color: theme.muted }}
