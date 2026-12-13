@@ -50,6 +50,7 @@ export function TodayView({
   const deleteSubtask = usePlanStore((s) => s.deleteSubtask);
   const setActiveTask = usePlanStore((s) => s.setActiveTask);
   const scheduleTask = usePlanStore((s) => s.scheduleTask);
+  const pendingActualPromptTaskId = usePlanStore((s) => s.pendingActualPromptTaskId);
   const getUnclosedPastDates = usePlanStore((s) => s.getUnclosedPastDates);
   const loadDemoData = usePlanStore((s) => s.loadDemoData);
   const pushToast = usePlanStore((s) => s.pushToast);
@@ -76,10 +77,14 @@ export function TodayView({
   const coreTasks = todayTasks.filter((t) => t.tier === 'core');
   const optionalTasks = todayTasks.filter((t) => t.tier === 'optional');
   const visibleCoreTasks = hideCompleted
-    ? coreTasks.filter((t) => t.status !== 'done')
+    ? coreTasks.filter(
+        (t) => t.status !== 'done' || t.id === pendingActualPromptTaskId
+      )
     : coreTasks;
   const visibleOptionalTasks = hideCompleted
-    ? optionalTasks.filter((t) => t.status !== 'done')
+    ? optionalTasks.filter(
+        (t) => t.status !== 'done' || t.id === pendingActualPromptTaskId
+      )
     : optionalTasks;
 
   const coreIndexMap = new Map<string, number>();

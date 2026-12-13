@@ -198,4 +198,34 @@ describe('usePlanStore core domain rules', () => {
       ).toBe(true);
     }
   });
+
+  it('tracks scheduledStart with undo and prompts/records actualMinutes source on completion', () => {
+    const store = usePlanStore.getState();
+    const res = store.addTask({
+      title: '完成无计时任务',
+      bucket: 'planned',
+      plannedDate: '2026-12-13',
+      tier: 'core',
+      estimatedMinutes: 30,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const id = res.data.id;
+    expect(store.scheduleTask(id, '14:30').ok).toBe(true);
+    expect(usePlanStore.getState().tasks.find((t) => t.id === id)?.scheduledStart).toBe('14:30');
+
+    store.undo();
+    expect(usePlanStore.getState().tasks.find((t) => t.id === id)?.scheduledStart).toBeUndefined();
+
+    // Completing with actualMinutes === 0 sets pendingActualPromptTaskId
+    store.toggleTaskDone(id);
+    expect(usePlanStore.getState().pendingActualPromptTaskId).toBe(id);
+
+    store.setActualMinutes(id, 45, 'manual');
+    const updated = usePlanStore.getState().tasks.find((t) => t.id === id);
+    expect(updated?.actualMinutes).toBe(45);
+    expect(updated?.actualSource).toBe('manual');
+    expect(usePlanStore.getState().pendingActualPromptTaskId).toBeNull();
+  });
 });

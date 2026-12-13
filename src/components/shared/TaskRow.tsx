@@ -11,7 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import type { Task, TaskTier } from '@/types/domain';
-import { formatHM } from '@/utils/date';
+import { usePlanStore } from '@/store/usePlanStore';
+import { formatHM, formatMinutes } from '@/utils/date';
+import { ActualTimePrompt } from '@/components/shared/ActualTimePrompt';
 import { DurationPicker } from '@/components/shared/DurationPicker';
 import { StatusChip } from '@/components/shared/StatusChip';
 
@@ -62,10 +64,17 @@ export function TaskRow({
   const [newSubtask, setNewSubtask] = useState('');
   const [editingDuration, setEditingDuration] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
+  const [editingActual, setEditingActual] = useState(false);
   const [draftTime, setDraftTime] = useState(task.scheduledStart ?? '14:00');
   const [dragOver, setDragOver] = useState(false);
 
+  const pendingActualPromptTaskId = usePlanStore((s) => s.pendingActualPromptTaskId);
+  const setActualMinutes = usePlanStore((s) => s.setActualMinutes);
+  const dismissActualPrompt = usePlanStore((s) => s.dismissActualPrompt);
+
   const isDone = task.status === 'done';
+  const showActualPrompt =
+    isDone && (pendingActualPromptTaskId === task.id || editingActual);
   const isCore = task.tier === 'core';
   const subDone = task.subtasks.filter((s) => s.done).length;
   const subTotal = task.subtasks.length;
@@ -104,11 +113,41 @@ export function TaskRow({
       </button>
     );
   }
-  if (task.actualMinutes > 0) {
+  if (isDone && task.actualMinutes > 0) {
+    const isOverrun30 =
+      task.estimatedMinutes > 0 &&
+      (task.actualMinutes - task.estimatedMinutes) / task.estimatedMinutes > 0.3;
+    metaItems.push(
+      <button
+        key="actual-compare"
+        type="button"
+        data-testid="actual-vs-est"
+        onClick={() => setEditingActual((prev) => !prev)}
+        title="点击修正实际耗时"
+        className="num hover:underline cursor-pointer"
+      >
+        预 {formatMinutes(task.estimatedMinutes)} ·{' '}
+        <span className={isOverrun30 ? 'text-amber font-medium' : 'text-ink-2'}>
+          实 {formatMinutes(task.actualMinutes)}
+        </span>
+      </button>
+    );
+  } else if (!isDone && task.actualMinutes > 0) {
     metaItems.push(
       <span key="actual" className="num">
         已投入 {formatHM(task.actualMinutes)}
       </span>
+    );
+  } else if (isDone && task.actualMinutes === 0 && !showActualPrompt) {
+    metaItems.push(
+      <button
+        key="record-actual"
+        type="button"
+        onClick={() => setEditingActual(true)}
+        className="hover:text-accent cursor-pointer"
+      >
+        补录实际耗时
+      </button>
     );
   }
   if (task.postponedCount === 1) {
@@ -346,6 +385,24 @@ export function TaskRow({
               <StatusChip tone="amber">顺延 {task.postponedCount} 次</StatusChip>
             )}
           </div>
+        )}
+
+        {/* Inline Actual Time Prompt (on unchecked->done with 0 timer minutes, or manual edit) */}
+        {showActualPrompt && (
+          <ActualTimePrompt
+            estimatedMinutes={task.estimatedMinutes}
+            initialActualMinutes={task.actualMinutes}
+            onSelectMinutes={(mins) => {
+              setActualMinutes(task.id, mins, 'manual');
+              setEditingActual(false);
+            }}
+            onSkip={() => {
+              if (pendingActualPromptTaskId === task.id) {
+                dismissActualPrompt();
+              }
+              setEditingActual(false);
+            }}
+          />
         )}
 
         {/* Inline Schedule Picker */}

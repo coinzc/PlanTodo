@@ -3,6 +3,7 @@ import {
   DEFAULT_SETTINGS,
   MAX_CORE_TASKS,
   createInitialPlanData,
+  type ActualTimeSource,
   type DayPlan,
   type DayReview,
   type LocalSnapshotRecord,
@@ -224,6 +225,7 @@ export interface PlanStore extends PlanData {
   toasts: ToastItem[];
   lastUndo: UndoEntry | null;
   snapshots: LocalSnapshotRecord[];
+  pendingActualPromptTaskId: string | null;
 
   hydrate: () => Promise<void>;
   resetStoreForTests: (initial?: Partial<PlanData>) => void;
@@ -256,6 +258,12 @@ export interface PlanStore extends PlanData {
   setActiveTask: (dateKey: string, taskId: string | null) => void;
   scheduleTask: (taskId: string, scheduledStart: string | null) => MutationResult;
   addActualMinutes: (taskId: string, deltaMinutes: number) => void;
+  setActualMinutes: (
+    taskId: string,
+    minutes: number,
+    source?: ActualTimeSource
+  ) => void;
+  dismissActualPrompt: () => void;
 
   addRoutine: (input: AddRoutineInput) => MutationResult<RoutineTemplate>;
   deleteRoutine: (routineId: string) => void;
@@ -290,6 +298,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   toasts: [],
   lastUndo: null,
   snapshots: [],
+  pendingActualPromptTaskId: null,
 
   hydrate: async () => {
     const loadRes = activeRepository.loadWithRecovery
@@ -333,6 +342,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       toasts: [],
       lastUndo: null,
       snapshots: [],
+      pendingActualPromptTaskId: null,
     });
   },
 
@@ -539,6 +549,13 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     }
 
     const latest = get();
+    const latestTarget = latest.tasks.find((t) => t.id === taskId) ?? target;
+    const shouldAskActual =
+      nextStatus === 'done' &&
+      latest.settings.askActualOnComplete &&
+      latestTarget.actualMinutes === 0 &&
+      latestTarget.estimatedMinutes > 0;
+
     const undoSnapshot: UndoEntry = {
       label: nextStatus === 'done' ? `完成「${target.title}」` : `恢复「${target.title}」`,
       tasks: structuredClone(latest.tasks),
@@ -587,6 +604,11 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       dayPlans: nextDayPlans,
       reviews: nextReviews,
       lastUndo: undoSnapshot,
+      pendingActualPromptTaskId: shouldAskActual
+        ? taskId
+        : latest.pendingActualPromptTaskId === taskId
+          ? null
+          : latest.pendingActualPromptTaskId,
     });
     persistState(get());
   },
@@ -835,7 +857,11 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       const target = state.tasks.find((t) => t.id === taskId);
       const nextTasks = state.tasks.map((t) =>
         t.id === taskId
-          ? { ...t, actualMinutes: Math.max(0, t.actualMinutes + deltaMinutes) }
+          ? {
+              ...t,
+              actualMinutes: Math.max(0, t.actualMinutes + deltaMinutes),
+              actualSource: 'timer' as const,
+            }
           : t
       );
       const nextReviews = syncClosedReviewIfNeeded(
@@ -847,6 +873,42 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       return { tasks: nextTasks, reviews: nextReviews };
     });
     persistState(get());
+  },
+
+  setActualMinutes: (taskId, minutes, source = 'manual') => {
+    const clamped = Math.max(0, Math.min(720, Math.round(minutes)));
+    set((state) => {
+      const target = state.tasks.find((t) => t.id === taskId);
+      if (!target) return state;
+      const nextTasks = state.tasks.map((t) =>
+        t.id === taskId
+          ? {
+              ...t,
+              actualMinutes: clamped,
+              actualSource: clamped > 0 ? source : null,
+            }
+          : t
+      );
+      const nextReviews = syncClosedReviewIfNeeded(
+        state.reviews,
+        state.dayPlans,
+        nextTasks,
+        target.plannedDate
+      );
+      return {
+        tasks: nextTasks,
+        reviews: nextReviews,
+        pendingActualPromptTaskId:
+          state.pendingActualPromptTaskId === taskId
+            ? null
+            : state.pendingActualPromptTaskId,
+      };
+    });
+    persistState(get());
+  },
+
+  dismissActualPrompt: () => {
+    set({ pendingActualPromptTaskId: null });
   },
 
   addRoutine: (input) => {
