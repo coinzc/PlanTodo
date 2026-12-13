@@ -7,6 +7,7 @@ interface CapacityBarProps {
   summary: BudgetSummary;
   onChangeBudget: (minutes: number) => void;
   variant?: 'inline' | 'rail';
+  bias?: number;
 }
 
 const MIN_BUDGET = 120;
@@ -17,6 +18,7 @@ export function CapacityBar({
   summary,
   onChangeBudget,
   variant = 'inline',
+  bias = 1,
 }: CapacityBarProps) {
   const isOver = summary.status === 'overloaded';
   const isNear = summary.status === 'near_limit';
@@ -29,7 +31,21 @@ export function CapacityBar({
     Math.max(0, 100 - coreWidth),
     Math.round((summary.optionalMinutes / summary.budgetMinutes) * 100)
   );
-  const remainingWidth = Math.max(0, 100 - coreWidth - optionalWidth);
+  const baseUsedWidth = Math.min(100, coreWidth + optionalWidth);
+
+  const hasUnderestimateBias = bias > 1.05 && summary.totalMinutes > 0;
+  const hasOverestimateBias = bias < 0.95 && summary.totalMinutes > 0;
+  const adjustedMinutes = Math.round(summary.totalMinutes * bias);
+  const adjustedUsedWidth = hasUnderestimateBias
+    ? Math.min(100, Math.round((adjustedMinutes / summary.budgetMinutes) * 100))
+    : baseUsedWidth;
+  const biasDeltaWidth = Math.max(0, adjustedUsedWidth - baseUsedWidth);
+  const biasPushesOverBudget =
+    hasUnderestimateBias &&
+    !isOver &&
+    adjustedMinutes > summary.budgetMinutes;
+
+  const remainingWidth = Math.max(0, 100 - baseUsedWidth - biasDeltaWidth);
 
   const decrease = () =>
     onChangeBudget(Math.max(MIN_BUDGET, summary.budgetMinutes - BUDGET_STEP));
@@ -40,6 +56,10 @@ export function CapacityBar({
     <StatusChip tone="danger" className="num">
       超出 {formatHM(Math.abs(summary.remainingMinutes))}
     </StatusChip>
+  ) : biasPushesOverBudget ? (
+    <StatusChip tone="amber" className="num">
+      修正后超 {formatHM(adjustedMinutes - summary.budgetMinutes)}
+    </StatusChip>
   ) : isNear ? (
     <StatusChip tone="amber" className="num">
       缓冲偏紧 · 余 {formatHM(summary.remainingMinutes)}
@@ -49,6 +69,27 @@ export function CapacityBar({
       余 {formatHM(summary.remainingMinutes)}
     </span>
   );
+
+  const biasHint = hasUnderestimateBias ? (
+    <p
+      data-testid="capacity-bias-hint"
+      className="mt-2.5 rounded-[var(--radius-ctl)] bg-amber-tint/75 px-2.5 py-1.5 text-caption text-amber leading-relaxed"
+    >
+      你最近平均低估{' '}
+      <span className="num font-semibold">{Math.round((bias - 1) * 100)}%</span>，按{' '}
+      <span className="num font-semibold">{bias.toFixed(2)}×</span> 计算约需{' '}
+      <span className="num font-semibold">{formatHM(adjustedMinutes)}</span>
+      {biasPushesOverBudget ? '（建议精简 1 项备选）' : ''}
+    </p>
+  ) : hasOverestimateBias ? (
+    <p
+      data-testid="capacity-bias-hint"
+      className="mt-2 text-caption text-ink-3 leading-relaxed"
+    >
+      最近估时略宽裕（<span className="num">{bias.toFixed(2)}×</span>），修正后约需{' '}
+      <span className="num text-ink-2">{formatHM(adjustedMinutes)}</span>
+    </p>
+  ) : null;
 
   if (variant === 'rail') {
     return (
@@ -71,7 +112,7 @@ export function CapacityBar({
           </span>
         </div>
 
-        {/* Segmented Capacity Bar */}
+        {/* Segmented Capacity Bar with Bias Extension */}
         <div className="mt-3.5 h-2 w-full rounded-full bg-rule overflow-hidden flex">
           <div
             className={`h-full transition-all duration-300 ${
@@ -87,7 +128,15 @@ export function CapacityBar({
             style={{ width: `${optionalWidth}%` }}
             title={`备选：${formatHM(summary.optionalMinutes)}`}
           />
-          {isNear && remainingWidth > 0 && (
+          {biasDeltaWidth > 0 && (
+            <div
+              data-testid="capacity-bias-segment"
+              className="hatch-amber h-full border-r-2 border-dashed border-amber-bar transition-all duration-300"
+              style={{ width: `${biasDeltaWidth}%` }}
+              title={`历史估时偏差修正：约需 ${formatHM(adjustedMinutes)}`}
+            />
+          )}
+          {isNear && biasDeltaWidth === 0 && remainingWidth > 0 && (
             <div
               className="hatch-amber h-full transition-all duration-300"
               style={{ width: `${remainingWidth}%` }}
@@ -97,7 +146,7 @@ export function CapacityBar({
         </div>
 
         {/* Breakdown legend */}
-        <div className="mt-3 flex items-center justify-between text-caption text-ink-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-caption text-ink-3">
           <span className="inline-flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${isOver ? 'bg-danger' : 'bg-accent'}`}
@@ -113,7 +162,15 @@ export function CapacityBar({
             备选{' '}
             <span className="num text-ink-2">{formatHM(summary.optionalMinutes)}</span>
           </span>
+          {hasUnderestimateBias && (
+            <span className="inline-flex items-center gap-1.5 text-amber">
+              <span className="h-2 w-2 rounded-full bg-amber-bar" />
+              修正 <span className="num font-medium">{formatHM(adjustedMinutes)}</span>
+            </span>
+          )}
         </div>
+
+        {biasHint}
 
         {/* Budget Stepper */}
         <div className="mt-4 pt-3.5 border-t border-rule/70 flex items-center justify-between">
@@ -215,7 +272,15 @@ export function CapacityBar({
           style={{ width: `${optionalWidth}%` }}
           title={`备选：${formatHM(summary.optionalMinutes)}`}
         />
-        {isNear && remainingWidth > 0 && (
+        {biasDeltaWidth > 0 && (
+          <div
+            data-testid="capacity-bias-segment"
+            className="hatch-amber h-full border-r-2 border-dashed border-amber-bar transition-all duration-300"
+            style={{ width: `${biasDeltaWidth}%` }}
+            title={`历史估时偏差修正：约需 ${formatHM(adjustedMinutes)}`}
+          />
+        )}
+        {isNear && biasDeltaWidth === 0 && remainingWidth > 0 && (
           <div
             className="hatch-amber h-full transition-all duration-300"
             style={{ width: `${remainingWidth}%` }}
@@ -223,6 +288,8 @@ export function CapacityBar({
           />
         )}
       </div>
+
+      {biasHint}
 
       {isOver && (
         <p className="mt-1.5 text-caption text-danger">

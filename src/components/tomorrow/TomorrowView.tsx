@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Plus, Repeat, Trash2 } from 'lucide-react';
 import { MAX_CORE_TASKS, type Task, type TaskTier } from '@/types/domain';
 import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import {
   formatFriendlyDate,
   formatHM,
+  getLocalDateKey,
   getTomorrowDateKey,
 } from '@/utils/date';
-import { getDayBudgetSummary } from '@/utils/metrics';
+import { getDayBudgetSummary, getEstimationBias } from '@/utils/metrics';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { SectionHeader } from '@/components/shared/SectionHeader';
@@ -75,6 +76,12 @@ export function TomorrowView({ now }: TomorrowViewProps) {
   );
 
   const summary = getDayBudgetSummary(tomorrowTasks, budgetMinutes);
+  const todayKey = getLocalDateKey(now);
+  const biasInfo = useMemo(
+    () => getEstimationBias(tasks, todayKey),
+    [tasks, todayKey]
+  );
+  const effectiveBias = settings.useEstimationBias ? biasInfo.bias : 1;
 
   const handleToggleTier = (task: Task) => {
     const nextTier: TaskTier = task.tier === 'core' ? 'optional' : 'core';
@@ -170,6 +177,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
   const rail = (
     <TomorrowRail
       summary={summary}
+      bias={effectiveBias}
       inboxTasks={inboxTasks}
       routines={routines}
       onChangeBudget={(mins) => setDayBudget(tomorrowKey, mins)}
@@ -188,6 +196,7 @@ export function TomorrowView({ now }: TomorrowViewProps) {
       <div className="xl:hidden mb-2">
         <CapacityBar
           summary={summary}
+          bias={effectiveBias}
           onChangeBudget={(mins) => setDayBudget(tomorrowKey, mins)}
         />
       </div>

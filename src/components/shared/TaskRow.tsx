@@ -15,6 +15,7 @@ import { usePlanStore } from '@/store/usePlanStore';
 import { formatHM, formatMinutes } from '@/utils/date';
 import { ActualTimePrompt } from '@/components/shared/ActualTimePrompt';
 import { DurationPicker } from '@/components/shared/DurationPicker';
+import { PostponeAdvice } from '@/components/shared/PostponeAdvice';
 import { StatusChip } from '@/components/shared/StatusChip';
 
 const CIRCLED_NUMS = ['①', '②', '③'];
@@ -65,6 +66,7 @@ export function TaskRow({
   const [editingDuration, setEditingDuration] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(false);
   const [editingActual, setEditingActual] = useState(false);
+  const [showPostponeAdvice, setShowPostponeAdvice] = useState(false);
   const [draftTime, setDraftTime] = useState(task.scheduledStart ?? '14:00');
   const [dragOver, setDragOver] = useState(false);
 
@@ -381,10 +383,31 @@ export function TaskRow({
                 {item}
               </span>
             ))}
-            {task.postponedCount >= 2 && (
-              <StatusChip tone="amber">顺延 {task.postponedCount} 次</StatusChip>
+            {task.postponedCount === 2 && (
+              <StatusChip tone="amber">顺延 2 次</StatusChip>
             )}
+            {task.postponedCount >= 3 &&
+              (!isDone ? (
+                <button
+                  type="button"
+                  data-testid="postpone-chip-trigger"
+                  onClick={() => setShowPostponeAdvice((prev) => !prev)}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-tint text-amber hover:bg-amber-bar hover:text-white px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer"
+                >
+                  已顺延 {task.postponedCount} 次 · 建议处理
+                </button>
+              ) : (
+                <StatusChip tone="amber">顺延 {task.postponedCount} 次</StatusChip>
+              ))}
           </div>
+        )}
+
+        {/* Smart Postpone Advice (for tasks postponed >= 3 times) */}
+        {showPostponeAdvice && !isDone && task.postponedCount >= 3 && (
+          <PostponeAdvice
+            task={task}
+            onClose={() => setShowPostponeAdvice(false)}
+          />
         )}
 
         {/* Inline Actual Time Prompt (on unchecked->done with 0 timer minutes, or manual edit) */}

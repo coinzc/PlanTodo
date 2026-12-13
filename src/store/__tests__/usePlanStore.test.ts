@@ -227,5 +227,30 @@ describe('usePlanStore core domain rules', () => {
     expect(updated?.actualMinutes).toBe(45);
     expect(updated?.actualSource).toBe('manual');
     expect(usePlanStore.getState().pendingActualPromptTaskId).toBeNull();
+
+    // Split postponed task into smaller actionable steps and verify undo
+    const big = store.addTask({
+      title: '完成季度大汇报',
+      bucket: 'planned',
+      plannedDate: '2026-12-13',
+      tier: 'core',
+      estimatedMinutes: 90,
+    });
+    expect(big.ok).toBe(true);
+    if (!big.ok) return;
+
+    const splitRes = store.splitTask(big.data.id, ['拉取季度核心指标数据', '撰写 3 页结论摘要']);
+    expect(splitRes.ok).toBe(true);
+    if (!splitRes.ok) return;
+
+    expect(splitRes.data).toHaveLength(2);
+    expect(splitRes.data[0].splitFromId).toBe(big.data.id);
+    expect(splitRes.data[0].tier).toBe('core');
+    expect(splitRes.data[1].tier).toBe('optional');
+    expect(usePlanStore.getState().tasks.find((t) => t.id === big.data.id)?.status).toBe('dropped');
+
+    store.undo();
+    expect(usePlanStore.getState().tasks.find((t) => t.id === big.data.id)?.status).toBe('todo');
+    expect(usePlanStore.getState().tasks.filter((t) => t.splitFromId === big.data.id)).toHaveLength(0);
   });
 });

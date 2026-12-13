@@ -13,6 +13,7 @@ import {
   getLocalDateKey,
 } from '@/utils/date';
 import { Dialog } from '@/components/shared/Dialog';
+import { PostponeAdvice } from '@/components/shared/PostponeAdvice';
 import { StatusChip } from '@/components/shared/StatusChip';
 
 interface ShutdownModalProps {
@@ -322,8 +323,17 @@ export function ShutdownModal({
                         })}
                       </div>
 
-                      {/* Anti-procrastination nudge when rolling over >= 3rd time */}
-                      {willBeThirdOrMore && (
+                      {/* Smart Postpone Advice for tasks already postponed >= 3 times */}
+                      {task.postponedCount >= 3 && (
+                        <PostponeAdvice
+                          task={task}
+                          onChooseInbox={() => handleSetDecision(task.id, 'to_inbox')}
+                          onChooseDrop={() => handleSetDecision(task.id, 'drop')}
+                        />
+                      )}
+
+                      {/* Anti-procrastination nudge when rolling over for the 3rd time (postponedCount === 2) */}
+                      {willBeThirdOrMore && task.postponedCount === 2 && (
                         <div className="mt-3 rounded-[var(--radius-ctl)] bg-amber-tint px-3.5 py-3">
                           <p className="text-caption text-amber leading-relaxed">
                             这将是第{' '}

@@ -4,6 +4,7 @@ import {
   computeReviewInsights,
   getDayBudgetSummary,
   getEffectiveCompletedMinutes,
+  getEstimationBias,
   getPacingStatus,
 } from '@/utils/metrics';
 
@@ -137,5 +138,38 @@ describe('metrics utilities', () => {
     const insights = computeReviewInsights(reviews, 7, '2026-12-08');
     expect(insights.avgActualMinutes).toBe(250);
     expect(insights.effortAccuracyBiasPercent).toBe(25); // (250-200)/200 = +25%
+  });
+
+  it('computes getEstimationBias requiring >= 5 samples and clamping to [0.7, 2.0]', () => {
+    const fourSamples = Array.from({ length: 4 }, (_, i) =>
+      makeTask({
+        id: `s-${i}`,
+        plannedDate: '2026-12-10',
+        status: 'done',
+        estimatedMinutes: 30,
+        actualMinutes: 60,
+      })
+    );
+    expect(getEstimationBias(fourSamples, '2026-12-13').bias).toBe(1);
+    expect(getEstimationBias(fourSamples, '2026-12-13').samples).toBe(4);
+
+    const fiveSamples = [
+      ...fourSamples,
+      makeTask({
+        id: 's-4',
+        plannedDate: '2026-12-12',
+        status: 'done',
+        estimatedMinutes: 30,
+        actualMinutes: 45,
+      }),
+    ];
+    // sumActual = 285, sumEstimated = 150 -> 1.9
+    expect(getEstimationBias(fiveSamples, '2026-12-13').bias).toBe(1.9);
+
+    const extremeHigh = fiveSamples.map((t) => ({ ...t, actualMinutes: 120 }));
+    expect(getEstimationBias(extremeHigh, '2026-12-13').bias).toBe(2.0);
+
+    const extremeLow = fiveSamples.map((t) => ({ ...t, actualMinutes: 10 }));
+    expect(getEstimationBias(extremeLow, '2026-12-13').bias).toBe(0.7);
   });
 });

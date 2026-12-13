@@ -242,6 +242,8 @@ export interface PlanStore extends PlanData {
     targetTier?: TaskTier
   ) => MutationResult;
   toggleTaskDone: (taskId: string) => void;
+  dropTask: (taskId: string) => void;
+  splitTask: (taskId: string, childTitles: string[]) => MutationResult<Task[]>;
   deleteTask: (taskId: string) => void;
   moveTaskToDate: (
     taskId: string,
@@ -611,6 +613,131 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
           : latest.pendingActualPromptTaskId,
     });
     persistState(get());
+  },
+
+  dropTask: (taskId) => {
+    const state = get();
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return;
+
+    notifyTaskFinalized(taskId, false);
+    const latest = get();
+
+    const undoSnapshot: UndoEntry = {
+      label: `放弃「${target.title}」`,
+      tasks: structuredClone(latest.tasks),
+      dayPlans: structuredClone(latest.dayPlans),
+      reviews: structuredClone(latest.reviews),
+    };
+
+    const nextTasks = latest.tasks.map((t) =>
+      t.id === taskId ? { ...t, status: 'dropped' as const } : t
+    );
+    const nextDayPlans: Record<string, DayPlan> = {};
+    for (const [date, plan] of Object.entries(latest.dayPlans)) {
+      nextDayPlans[date] =
+        plan.activeTaskId === taskId ? { ...plan, activeTaskId: null } : plan;
+    }
+
+    const nextReviews = syncClosedReviewIfNeeded(
+      latest.reviews,
+      nextDayPlans,
+      nextTasks,
+      target.plannedDate
+    );
+
+    set({
+      tasks: nextTasks,
+      dayPlans: nextDayPlans,
+      reviews: nextReviews,
+      lastUndo: undoSnapshot,
+    });
+    persistState(get());
+
+    get().pushToast(`已放弃「${target.title}」`, 'info', {
+      label: '撤销',
+      onClick: () => {
+        get().undo();
+      },
+    });
+  },
+
+  splitTask: (taskId, childTitles) => {
+    const state = get();
+    const parent = state.tasks.find((t) => t.id === taskId);
+    if (!parent) return { ok: false, reason: 'NOT_FOUND' };
+
+    const validTitles = childTitles.map((s) => s.trim()).filter(Boolean).slice(0, 4);
+    if (validTitles.length < 2) {
+      return { ok: false, reason: 'INVALID' };
+    }
+
+    notifyTaskFinalized(taskId, false);
+    const latest = get();
+
+    const undoSnapshot: UndoEntry = {
+      label: `拆分「${parent.title}」`,
+      tasks: structuredClone(latest.tasks),
+      dayPlans: structuredClone(latest.dayPlans),
+      reviews: structuredClone(latest.reviews),
+    };
+
+    const rawEach = Math.round(parent.estimatedMinutes / validTitles.length / 5) * 5;
+    const eachMinutes = Math.max(15, Math.min(240, rawEach || 15));
+    const nowIso = new Date().toISOString();
+    let orderCursor = nextSortOrder(latest.tasks);
+
+    const children: Task[] = validTitles.map((title, idx) => ({
+      id: createId('task'),
+      title,
+      bucket: parent.bucket,
+      plannedDate: parent.plannedDate,
+      tier: idx === 0 ? parent.tier : 'optional',
+      estimatedMinutes: eachMinutes,
+      actualMinutes: 0,
+      status: 'todo',
+      subtasks: [],
+      postponedCount: 0,
+      sortOrder: orderCursor++,
+      scheduledStart: idx === 0 ? (parent.scheduledStart ?? null) : null,
+      actualSource: null,
+      splitFromId: parent.id,
+      createdAt: nowIso,
+      completedAt: null,
+    }));
+
+    const nextTasks = [
+      ...latest.tasks.map((t) =>
+        t.id === taskId
+          ? { ...t, status: 'dropped' as const, scheduledStart: null }
+          : t
+      ),
+      ...children,
+    ];
+
+    const nextDayPlans = { ...latest.dayPlans };
+    if (parent.plannedDate && nextDayPlans[parent.plannedDate]?.activeTaskId === taskId) {
+      nextDayPlans[parent.plannedDate] = {
+        ...nextDayPlans[parent.plannedDate],
+        activeTaskId: children[0].id,
+      };
+    }
+
+    const nextReviews = syncClosedReviewIfNeeded(
+      latest.reviews,
+      nextDayPlans,
+      nextTasks,
+      parent.plannedDate
+    );
+
+    set({
+      tasks: nextTasks,
+      dayPlans: nextDayPlans,
+      reviews: nextReviews,
+      lastUndo: undoSnapshot,
+    });
+    persistState(get());
+    return { ok: true, data: children };
   },
 
   deleteTask: (taskId) => {

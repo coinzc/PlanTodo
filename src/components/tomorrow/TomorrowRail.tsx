@@ -8,6 +8,7 @@ import { CapacityBar } from '@/components/tomorrow/CapacityBar';
 
 interface TomorrowRailProps {
   summary: BudgetSummary;
+  bias?: number;
   inboxTasks: Task[];
   routines: RoutineTemplate[];
   onChangeBudget: (minutes: number) => void;
@@ -24,6 +25,7 @@ interface TomorrowRailProps {
 
 export function TomorrowRail({
   summary,
+  bias = 1,
   inboxTasks,
   routines,
   onChangeBudget,
@@ -52,6 +54,7 @@ export function TomorrowRail({
         summary={summary}
         onChangeBudget={onChangeBudget}
         variant="rail"
+        bias={bias}
       />
 
       <section className="card p-5" aria-label="候选任务池">
