@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Check,
+  Clock,
   Crosshair,
   GripVertical,
   Inbox,
@@ -30,9 +31,12 @@ interface TaskRowProps {
   onToggleSubtask: (taskId: string, subtaskId: string) => void;
   onDeleteSubtask: (taskId: string, subtaskId: string) => void;
   onMoveToInbox?: (taskId: string) => void;
+  onScheduleTask?: (taskId: string, scheduledStart: string | null) => void;
   onDelete: (taskId: string) => void;
   onReorder?: (sourceId: string, targetId: string, targetTier: TaskTier) => void;
 }
+
+const QUICK_SCHEDULE_SLOTS = ['09:30', '11:00', '14:00', '16:00', '19:30'];
 
 export function TaskRow({
   task,
@@ -48,6 +52,7 @@ export function TaskRow({
   onToggleSubtask,
   onDeleteSubtask,
   onMoveToInbox,
+  onScheduleTask,
   onDelete,
   onReorder,
 }: TaskRowProps) {
@@ -56,6 +61,8 @@ export function TaskRow({
   const [draftTitle, setDraftTitle] = useState(task.title);
   const [newSubtask, setNewSubtask] = useState('');
   const [editingDuration, setEditingDuration] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [draftTime, setDraftTime] = useState(task.scheduledStart ?? '14:00');
   const [dragOver, setDragOver] = useState(false);
 
   const isDone = task.status === 'done';
@@ -178,6 +185,26 @@ export function TaskRow({
             </span>
           )}
 
+          {task.scheduledStart && (
+            <button
+              type="button"
+              data-testid="task-scheduled-badge"
+              onClick={() => {
+                if (!onScheduleTask) return;
+                setDraftTime(task.scheduledStart ?? '14:00');
+                setEditingSchedule((prev) => !prev);
+              }}
+              title="点击调整或清除固定时段"
+              className={`num shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                isDone
+                  ? 'bg-sunken text-ink-3'
+                  : 'bg-accent-tint text-accent hover:bg-accent hover:text-on-accent'
+              }`}
+            >
+              {task.scheduledStart}
+            </button>
+          )}
+
           {editingTitle ? (
             <input
               type="text"
@@ -226,6 +253,23 @@ export function TaskRow({
                 className={`btn-icon h-7 w-7 ${isFocused ? 'text-accent' : ''}`}
               >
                 <Crosshair className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {onScheduleTask && !isDone && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftTime(task.scheduledStart ?? '14:00');
+                  setEditingSchedule((prev) => !prev);
+                }}
+                title={task.scheduledStart ? `已排 ${task.scheduledStart}（点击修改）` : '安排时段'}
+                aria-label="安排时段"
+                className={`btn-icon h-7 w-7 ${
+                  task.scheduledStart || editingSchedule ? 'text-accent' : ''
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" />
               </button>
             )}
 
@@ -300,6 +344,64 @@ export function TaskRow({
             ))}
             {task.postponedCount >= 2 && (
               <StatusChip tone="amber">顺延 {task.postponedCount} 次</StatusChip>
+            )}
+          </div>
+        )}
+
+        {/* Inline Schedule Picker */}
+        {editingSchedule && onScheduleTask && (
+          <div
+            data-testid="schedule-picker"
+            className="mt-2 flex flex-wrap items-center gap-1.5 rounded-[var(--radius-ctl)] bg-sunken border border-rule/70 px-2.5 py-2 text-caption"
+          >
+            <span className="text-ink-3 mr-1">时段</span>
+            {QUICK_SCHEDULE_SLOTS.map((slot) => (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => {
+                  onScheduleTask(task.id, slot);
+                  setEditingSchedule(false);
+                }}
+                className={`num rounded-[4px] px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                  task.scheduledStart === slot
+                    ? 'bg-accent text-on-accent'
+                    : 'bg-surface text-ink-2 hover:text-accent border border-rule/60'
+                }`}
+              >
+                {slot}
+              </button>
+            ))}
+            <input
+              type="time"
+              aria-label="自定义开始时间"
+              value={draftTime}
+              onChange={(e) => setDraftTime(e.target.value)}
+              className="field num h-7 py-0 px-2 text-caption w-auto"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (draftTime) {
+                  onScheduleTask(task.id, draftTime);
+                  setEditingSchedule(false);
+                }
+              }}
+              className="btn btn-primary h-7 px-2.5 text-caption"
+            >
+              确定
+            </button>
+            {task.scheduledStart && (
+              <button
+                type="button"
+                onClick={() => {
+                  onScheduleTask(task.id, null);
+                  setEditingSchedule(false);
+                }}
+                className="btn btn-ghost h-7 px-2 text-caption text-ink-3 hover:text-danger"
+              >
+                清除
+              </button>
             )}
           </div>
         )}

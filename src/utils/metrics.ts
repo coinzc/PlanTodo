@@ -317,3 +317,55 @@ export function computeReviewInsights(
     dailySeries,
   };
 }
+
+export interface EstimationBiasResult {
+  bias: number; // Clamped to [0.7, 2.0], returns 1 when samples < 5
+  samples: number;
+  rawRatio: number;
+}
+
+/**
+ * Computes personal estimation bias from completed tasks in the last `windowDays`
+ * where both `estimatedMinutes > 0` and `actualMinutes > 0`.
+ * Returns `bias = 1` until at least 5 samples are collected.
+ */
+export function getEstimationBias(
+  tasks: Task[],
+  todayKey: string = getLocalDateKey(),
+  windowDays = 14
+): EstimationBiasResult {
+  const startKey = addDays(todayKey, -(Math.max(1, windowDays) - 1));
+  const eligible = tasks.filter((t) => {
+    if (t.status !== 'done' || t.actualMinutes <= 0 || t.estimatedMinutes <= 0) {
+      return false;
+    }
+    const dateKey =
+      t.plannedDate ??
+      (t.completedAt ? getLocalDateKey(new Date(t.completedAt)) : null);
+    return Boolean(dateKey && dateKey >= startKey && dateKey <= todayKey);
+  });
+
+  const samples = eligible.length;
+  if (samples === 0) {
+    return { bias: 1, samples: 0, rawRatio: 1 };
+  }
+
+  const sumActual = eligible.reduce((s, t) => s + t.actualMinutes, 0);
+  const sumEstimated = eligible.reduce((s, t) => s + t.estimatedMinutes, 0);
+  const rawRatio = sumEstimated > 0 ? sumActual / sumEstimated : 1;
+
+  if (samples < 5) {
+    return {
+      bias: 1,
+      samples,
+      rawRatio: Math.round(rawRatio * 100) / 100,
+    };
+  }
+
+  const clamped = Math.max(0.7, Math.min(2.0, rawRatio));
+  return {
+    bias: Math.round(clamped * 100) / 100,
+    samples,
+    rawRatio: Math.round(rawRatio * 100) / 100,
+  };
+}

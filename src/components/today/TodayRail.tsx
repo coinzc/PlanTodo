@@ -1,12 +1,15 @@
-import { Bell, Clock, Inbox, Plus, Sunset } from 'lucide-react';
+import { useState } from 'react';
+import { Bell, CalendarClock, Clock, Inbox, Plus, Sunset } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import { calculateDayElapsedPercent, formatHM } from '@/utils/date';
 import { getPacingStatus } from '@/utils/metrics';
 import { ProgressRing } from '@/components/shared/ProgressRing';
 import { StatusChip } from '@/components/shared/StatusChip';
+import { TodayTimeline } from '@/components/today/TodayTimeline';
 
 interface TodayRailProps {
   now: Date;
+  todayTasks: Task[];
   dayStartHour: number;
   dayEndHour: number;
   checkinTimes: string[];
@@ -16,8 +19,12 @@ interface TodayRailProps {
   budgetMinutes: number;
   coreDone: number;
   coreTotal: number;
+  bias: number;
+  useBias: boolean;
   inboxPreview: Task[];
   inboxTotalCount: number;
+  onScheduleTask: (taskId: string, scheduledStart: string | null) => void;
+  onFocusTask: (taskId: string) => void;
   onQuickAddInboxToToday: (taskId: string) => void;
   onOpenClockFocus: () => void;
   onOpenShutdown: () => void;
@@ -70,6 +77,7 @@ function getNextCheckpoint(
 
 export function TodayRail({
   now,
+  todayTasks,
   dayStartHour,
   dayEndHour,
   checkinTimes,
@@ -79,12 +87,18 @@ export function TodayRail({
   budgetMinutes,
   coreDone,
   coreTotal,
+  bias,
+  useBias,
   inboxPreview,
   inboxTotalCount,
+  onScheduleTask,
+  onFocusTask,
   onQuickAddInboxToToday,
   onOpenClockFocus,
   onOpenShutdown,
 }: TodayRailProps) {
+  const [railTab, setRailTab] = useState<'timeline' | 'overview'>('timeline');
+
   const elapsedPercent = calculateDayElapsedPercent(now, dayStartHour, dayEndHour);
   const pacing = getPacingStatus(elapsedPercent, completedMinutes, plannedMinutes);
   const nextCheckpoint = getNextCheckpoint(now, checkinTimes, shutdownReminderTime);
@@ -98,10 +112,43 @@ export function TodayRail({
 
   return (
     <>
-      {/* Card 1: Daily Overview Ring */}
-      <section className="card p-5" aria-label="今日概览">
+      {/* Primary Card with Timeline / Overview Tabs */}
+      <section className="card p-5" aria-label="今日时间轴与概览">
         <div className="flex items-center justify-between gap-2 mb-4">
-          <h3 className="text-body-sm font-semibold text-ink">今日概览</h3>
+          <div
+            role="tablist"
+            aria-label="右栏视图"
+            className="inline-flex rounded-[var(--radius-ctl)] bg-sunken p-1 border border-rule/70"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={railTab === 'timeline'}
+              onClick={() => setRailTab('timeline')}
+              className={`inline-flex items-center gap-1 h-7 px-2.5 text-caption font-medium rounded-[5px] transition-all cursor-pointer ${
+                railTab === 'timeline'
+                  ? 'bg-surface text-ink shadow-card'
+                  : 'text-ink-3 hover:text-ink-2'
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              时间轴
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={railTab === 'overview'}
+              onClick={() => setRailTab('overview')}
+              className={`h-7 px-2.5 text-caption font-medium rounded-[5px] transition-all cursor-pointer ${
+                railTab === 'overview'
+                  ? 'bg-surface text-ink shadow-card'
+                  : 'text-ink-3 hover:text-ink-2'
+              }`}
+            >
+              概览
+            </button>
+          </div>
+
           {pacing.level === 'lagging' ? (
             <StatusChip tone="amber" className="num">
               落后 {pacing.lagPercent}%
@@ -117,37 +164,50 @@ export function TodayRail({
           )}
         </div>
 
-        <div className="flex items-center gap-4">
-          <ProgressRing
-            percent={pacing.completionPercent}
-            size={68}
-            strokeWidth={5}
-            tone={ringTone}
-            label={`今日完成 ${pacing.completionPercent}%`}
+        {railTab === 'timeline' ? (
+          <TodayTimeline
+            tasks={todayTasks}
+            now={now}
+            dayStartHour={dayStartHour}
+            dayEndHour={dayEndHour}
+            bias={bias}
+            useBias={useBias}
+            onScheduleTask={onScheduleTask}
+            onFocusTask={onFocusTask}
           />
-          <div className="min-w-0 flex-1 space-y-1.5 text-body-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-ink-3 text-caption">有效推进</span>
-              <span className="num font-medium text-ink">
-                {formatHM(completedMinutes)}
-                <span className="text-ink-3 font-normal">
-                  {' '}
-                  / {formatHM(plannedMinutes || budgetMinutes)}
+        ) : (
+          <div className="flex items-center gap-4">
+            <ProgressRing
+              percent={pacing.completionPercent}
+              size={68}
+              strokeWidth={5}
+              tone={ringTone}
+              label={`今日完成 ${pacing.completionPercent}%`}
+            />
+            <div className="min-w-0 flex-1 space-y-1.5 text-body-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-ink-3 text-caption">有效推进</span>
+                <span className="num font-medium text-ink">
+                  {formatHM(completedMinutes)}
+                  <span className="text-ink-3 font-normal">
+                    {' '}
+                    / {formatHM(plannedMinutes || budgetMinutes)}
+                  </span>
                 </span>
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-ink-3 text-caption">核心完成</span>
-              <span className="num font-medium text-ink">
-                {coreDone}/{coreTotal}
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-ink-3 text-caption">今日预算</span>
-              <span className="num text-ink-2">{formatHM(budgetMinutes)}</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-ink-3 text-caption">核心完成</span>
+                <span className="num font-medium text-ink">
+                  {coreDone}/{coreTotal}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-ink-3 text-caption">今日预算</span>
+                <span className="num text-ink-2">{formatHM(budgetMinutes)}</span>
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Card 2: Next Checkpoint + Quick Actions */}
@@ -199,47 +259,49 @@ export function TodayRail({
         </div>
       </section>
 
-      {/* Card 3: Inbox Quick Glance */}
-      <section className="card p-5" aria-label="收集箱速览">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <span className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-ink">
-            <Inbox className="h-3.5 w-3.5 text-ink-3" />
-            收集箱速览
-          </span>
-          <span className="num text-caption text-ink-3">
-            {inboxTotalCount} 条
-          </span>
-        </div>
-
-        {inboxPreview.length === 0 ? (
-          <p className="text-caption text-ink-3">收集箱已清空。</p>
-        ) : (
-          <div className="divide-y divide-rule/50">
-            {inboxPreview.map((item) => (
-              <div
-                key={item.id}
-                className="group flex items-center gap-2 py-2 first:pt-0 last:pb-0"
-              >
-                <span className="min-w-0 flex-1 truncate text-body-sm text-ink-2">
-                  {item.title}
-                </span>
-                <span className="num text-caption text-ink-3 shrink-0">
-                  {formatHM(item.estimatedMinutes)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onQuickAddInboxToToday(item.id)}
-                  title="排入今日备选"
-                  aria-label={`排入今日：${item.title}`}
-                  className="btn-icon h-7 w-7 text-accent hover:bg-accent-tint shrink-0"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+      {/* Card 3: Inbox Quick Glance (shown in overview tab or when inbox has items) */}
+      {(railTab === 'overview' || inboxPreview.length > 0) && (
+        <section className="card p-5" aria-label="收集箱速览">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <span className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-ink">
+              <Inbox className="h-3.5 w-3.5 text-ink-3" />
+              收集箱速览
+            </span>
+            <span className="num text-caption text-ink-3">
+              {inboxTotalCount} 条
+            </span>
           </div>
-        )}
-      </section>
+
+          {inboxPreview.length === 0 ? (
+            <p className="text-caption text-ink-3">收集箱已清空。</p>
+          ) : (
+            <div className="divide-y divide-rule/50">
+              {inboxPreview.map((item) => (
+                <div
+                  key={item.id}
+                  className="group flex items-center gap-2 py-2 first:pt-0 last:pb-0"
+                >
+                  <span className="min-w-0 flex-1 truncate text-body-sm text-ink-2">
+                    {item.title}
+                  </span>
+                  <span className="num text-caption text-ink-3 shrink-0">
+                    {formatHM(item.estimatedMinutes)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onQuickAddInboxToToday(item.id)}
+                    title="排入今日备选"
+                    aria-label={`排入今日：${item.title}`}
+                    className="btn-icon h-7 w-7 text-accent hover:bg-accent-tint shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }

@@ -1,10 +1,12 @@
-import { useState } from 'react';
-import { Eye, EyeOff, History, Sunset } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CalendarClock, Eye, EyeOff, History, Sunset, X } from 'lucide-react';
 import type { Task, TaskTier } from '@/types/domain';
 import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import { formatFriendlyDate, getLocalDateKey } from '@/utils/date';
-import { getDayBudgetSummary } from '@/utils/metrics';
+import { getDayBudgetSummary, getEstimationBias } from '@/utils/metrics';
+import { formatProjectedClock, projectDay } from '@/utils/schedule';
 import { PageLayout } from '@/components/layout/PageLayout';
+import { Dialog } from '@/components/shared/Dialog';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { SectionHeader } from '@/components/shared/SectionHeader';
 import { TotalsRow } from '@/components/shared/TotalsRow';
@@ -14,6 +16,7 @@ import { CoreSwapModal } from '@/components/shared/CoreSwapModal';
 import { DayPacingBar } from '@/components/today/DayPacingBar';
 import { FocusNowCard } from '@/components/today/FocusNowCard';
 import { TodayRail } from '@/components/today/TodayRail';
+import { TodayTimeline } from '@/components/today/TodayTimeline';
 
 interface TodayViewProps {
   now: Date;
@@ -46,11 +49,13 @@ export function TodayView({
   const toggleSubtask = usePlanStore((s) => s.toggleSubtask);
   const deleteSubtask = usePlanStore((s) => s.deleteSubtask);
   const setActiveTask = usePlanStore((s) => s.setActiveTask);
+  const scheduleTask = usePlanStore((s) => s.scheduleTask);
   const getUnclosedPastDates = usePlanStore((s) => s.getUnclosedPastDates);
   const loadDemoData = usePlanStore((s) => s.loadDemoData);
   const pushToast = usePlanStore((s) => s.pushToast);
 
   const [hideCompleted, setHideCompleted] = useState(false);
+  const [timelineDrawerOpen, setTimelineDrawerOpen] = useState(false);
   const [swapCandidate, setSwapCandidate] = useState<{
     mode: 'existing' | 'new';
     taskId?: string;
@@ -166,9 +171,42 @@ export function TodayView({
   const coreDone = coreTasks.filter((t) => t.status === 'done').length;
   const optDone = optionalTasks.filter((t) => t.status === 'done').length;
 
+  const biasInfo = useMemo(
+    () => getEstimationBias(tasks, todayKey),
+    [tasks, todayKey]
+  );
+
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const quickProjection = useMemo(
+    () =>
+      projectDay(
+        todayTasks,
+        nowMin,
+        settings.dayStartHour * 60,
+        settings.dayEndHour * 60,
+        settings.useEstimationBias ? biasInfo.bias : 1
+      ),
+    [
+      todayTasks,
+      nowMin,
+      settings.dayStartHour,
+      settings.dayEndHour,
+      settings.useEstimationBias,
+      biasInfo.bias,
+    ]
+  );
+
+  const handleScheduleTask = (taskId: string, start: string | null) => {
+    const res = scheduleTask(taskId, start);
+    if (res.ok) {
+      pushToast(start ? `已安排至 ${start}` : '已清除固定时段', 'info');
+    }
+  };
+
   const rail = (
     <TodayRail
       now={now}
+      todayTasks={todayTasks}
       dayStartHour={settings.dayStartHour}
       dayEndHour={settings.dayEndHour}
       checkinTimes={settings.checkinTimes}
@@ -178,8 +216,12 @@ export function TodayView({
       budgetMinutes={budgetMinutes}
       coreDone={coreDone}
       coreTotal={coreTasks.length}
+      bias={biasInfo.bias}
+      useBias={settings.useEstimationBias}
       inboxPreview={inboxTodos.slice(0, 3)}
       inboxTotalCount={inboxTodos.length}
+      onScheduleTask={handleScheduleTask}
+      onFocusTask={(id) => setActiveTask(todayKey, id)}
       onQuickAddInboxToToday={handleQuickAddInbox}
       onOpenClockFocus={onOpenClockFocus}
       onOpenShutdown={() => onOpenShutdown([todayKey])}
@@ -212,6 +254,20 @@ export function TodayView({
                 </span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setTimelineDrawerOpen(true)}
+              className={`btn btn-ghost xl:hidden ${
+                quickProjection.overflowMinutes > 0 ? 'text-amber' : ''
+              }`}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              <span className="num">
+                {quickProjection.projectedFinish !== null
+                  ? `预计 ${formatProjectedClock(quickProjection.projectedFinish)}`
+                  : '时间轴'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => onOpenShutdown([todayKey])}
@@ -332,6 +388,7 @@ export function TodayView({
                   onToggleSubtask={toggleSubtask}
                   onDeleteSubtask={deleteSubtask}
                   onMoveToInbox={moveTaskToInbox}
+                  onScheduleTask={handleScheduleTask}
                   onDelete={deleteTask}
                   onReorder={handleReorder}
                 />
@@ -364,6 +421,7 @@ export function TodayView({
                   onToggleSubtask={toggleSubtask}
                   onDeleteSubtask={deleteSubtask}
                   onMoveToInbox={moveTaskToInbox}
+                  onScheduleTask={handleScheduleTask}
                   onDelete={deleteTask}
                   onReorder={handleReorder}
                 />
@@ -414,6 +472,41 @@ export function TodayView({
         }
         onClose={() => setSwapCandidate(null)}
       />
+
+      {/* Narrow Viewport (<1280px) Timeline Drawer */}
+      <Dialog
+        open={timelineDrawerOpen}
+        onClose={() => setTimelineDrawerOpen(false)}
+        labelledBy="timeline-drawer-title"
+        width={420}
+      >
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h2 id="timeline-drawer-title" className="text-title font-semibold text-ink">
+            今日时间轴
+          </h2>
+          <button
+            type="button"
+            onClick={() => setTimelineDrawerOpen(false)}
+            aria-label="关闭时间轴"
+            className="btn-icon"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <TodayTimeline
+          tasks={todayTasks}
+          now={now}
+          dayStartHour={settings.dayStartHour}
+          dayEndHour={settings.dayEndHour}
+          bias={biasInfo.bias}
+          useBias={settings.useEstimationBias}
+          onScheduleTask={handleScheduleTask}
+          onFocusTask={(id) => {
+            setActiveTask(todayKey, id);
+            setTimelineDrawerOpen(false);
+          }}
+        />
+      </Dialog>
     </PageLayout>
   );
 }

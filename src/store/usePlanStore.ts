@@ -16,6 +16,7 @@ import {
   type UserSettings,
 } from '@/types/domain';
 import { defaultPlanRepository } from '@/storage/indexedDbAdapter';
+import { isValidHHMM } from '@/storage/migrations';
 import {
   parseBackup,
   serializeBackup,
@@ -253,6 +254,7 @@ export interface PlanStore extends PlanData {
 
   setDayBudget: (dateKey: string, budgetMinutes: number) => void;
   setActiveTask: (dateKey: string, taskId: string | null) => void;
+  scheduleTask: (taskId: string, scheduledStart: string | null) => MutationResult;
   addActualMinutes: (taskId: string, deltaMinutes: number) => void;
 
   addRoutine: (input: AddRoutineInput) => MutationResult<RoutineTemplate>;
@@ -699,6 +701,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
             plannedDate: null,
             tier: 'optional' as const,
             status: 'todo' as const,
+            scheduledStart: null,
           }
         : t
     );
@@ -796,6 +799,34 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       };
     });
     persistState(get());
+  },
+
+  scheduleTask: (taskId, scheduledStart) => {
+    const state = get();
+    const target = state.tasks.find((t) => t.id === taskId);
+    if (!target) return { ok: false, reason: 'NOT_FOUND' };
+    if (scheduledStart !== null && !isValidHHMM(scheduledStart)) {
+      return { ok: false, reason: 'INVALID' };
+    }
+
+    const undoSnapshot: UndoEntry = {
+      label: scheduledStart
+        ? `安排「${target.title}」于 ${scheduledStart}`
+        : `清除「${target.title}」时段`,
+      tasks: structuredClone(state.tasks),
+      dayPlans: structuredClone(state.dayPlans),
+      reviews: structuredClone(state.reviews),
+    };
+
+    const nextTasks = state.tasks.map((t) =>
+      t.id === taskId ? { ...t, scheduledStart } : t
+    );
+    set({
+      tasks: nextTasks,
+      lastUndo: undoSnapshot,
+    });
+    persistState(get());
+    return { ok: true };
   },
 
   addActualMinutes: (taskId, deltaMinutes) => {
@@ -917,6 +948,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
           plannedDate: targetDate,
           tier: nextTier,
           postponedCount: t.postponedCount + 1,
+          scheduledStart: null,
         };
       }
       if (decision === 'to_inbox') {
@@ -925,6 +957,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
           bucket: 'inbox' as const,
           plannedDate: null,
           tier: 'optional' as const,
+          scheduledStart: null,
         };
       }
       return {
