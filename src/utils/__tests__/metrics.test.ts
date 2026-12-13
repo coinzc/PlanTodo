@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { DayReview, Task } from '@/types/domain';
 import {
+  buildHeatmap,
+  computeCoreStreaks,
+  computePeriodReport,
   computeReviewInsights,
   getDayBudgetSummary,
   getEffectiveCompletedMinutes,
   getEstimationBias,
+  getEstimationPoints,
   getPacingStatus,
 } from '@/utils/metrics';
 
@@ -171,5 +175,62 @@ describe('metrics utilities', () => {
 
     const extremeLow = fiveSamples.map((t) => ({ ...t, actualMinutes: 10 }));
     expect(getEstimationBias(extremeLow, '2026-12-13').bias).toBe(0.7);
+  });
+
+  it('resets consecutive core streak when an intermediate day is missed and computes period report & heatmap', () => {
+    const mkRev = (date: string, coreDone: number, corePlan = 3): DayReview => ({
+      date,
+      plannedMinutes: 300,
+      completedMinutes: 270,
+      actualCompletedMinutes: 290,
+      plannedCount: 4,
+      completedCount: 4,
+      corePlannedCount: corePlan,
+      coreCompletedCount: coreDone,
+      reasons: coreDone < corePlan ? ['interrupted'] : [],
+      note: '',
+      closedAt: `${date}T21:00:00Z`,
+    });
+
+    // 12-07..12-09 (3 days met), 12-10 MISSING, 12-11..12-12 (2 days met), anchor = 2026-12-13 (not closed yet)
+    const reviews: DayReview[] = [
+      mkRev('2026-12-07', 3),
+      mkRev('2026-12-08', 3),
+      mkRev('2026-12-09', 3),
+      // 2026-12-10 skipped!
+      mkRev('2026-12-11', 3),
+      mkRev('2026-12-12', 3),
+    ];
+
+    const streaks = computeCoreStreaks(reviews, '2026-12-13');
+    expect(streaks.currentStreakDays).toBe(2);
+    expect(streaks.bestStreakDays).toBe(3);
+
+    // If yesterday (12-12) also missed core, currentStreakDays resets to 0
+    const brokenYesterday = [...reviews.slice(0, 4), mkRev('2026-12-12', 2)];
+    expect(computeCoreStreaks(brokenYesterday, '2026-12-13').currentStreakDays).toBe(0);
+
+    const tasks: Task[] = [
+      makeTask({
+        id: 'pt-1',
+        plannedDate: '2026-12-12',
+        status: 'done',
+        estimatedMinutes: 60,
+        actualMinutes: 75,
+      }),
+    ];
+    const report = computePeriodReport(reviews, tasks, '7d', '2026-12-13');
+    expect(report.recordedDays).toBe(5);
+    expect(report.coreCompletionRate).toBe(100);
+    expect(report.currentStreakDays).toBe(2);
+
+    const heatmap = buildHeatmap(reviews, tasks, '2026-12-13', 26);
+    expect(heatmap).toHaveLength(26 * 7);
+    const dec12 = heatmap.find((c) => c.date === '2026-12-12');
+    expect(dec12?.level).toBe(4);
+
+    const points = getEstimationPoints(tasks, '7d', '2026-12-13');
+    expect(points).toHaveLength(1);
+    expect(points[0].ratio).toBe(1.25);
   });
 });
