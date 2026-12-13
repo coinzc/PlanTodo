@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Minus, Plus } from 'lucide-react';
+import { History, Minus, Plus, RotateCcw } from 'lucide-react';
 import type { DesktopBridgeState } from '@/types/desktop';
-import type { ThemeMode } from '@/types/domain';
+import { SNAPSHOT_REASON_LABELS, type ThemeMode } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
 import { formatHM, getLocalDateKey } from '@/utils/date';
 import { PageLayout } from '@/components/layout/PageLayout';
@@ -47,11 +47,19 @@ export function SettingsView() {
   const importJson = usePlanStore((s) => s.importJson);
   const loadDemoData = usePlanStore((s) => s.loadDemoData);
   const clearAllData = usePlanStore((s) => s.clearAllData);
+  const snapshots = usePlanStore((s) => s.snapshots);
+  const refreshSnapshots = usePlanStore((s) => s.refreshSnapshots);
+  const createManualSnapshot = usePlanStore((s) => s.createManualSnapshot);
+  const restoreFromSnapshot = usePlanStore((s) => s.restoreFromSnapshot);
   const pushToast = usePlanStore((s) => s.pushToast);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [desktopState, setDesktopState] = useState<DesktopBridgeState | null>(null);
+
+  useEffect(() => {
+    void refreshSnapshots();
+  }, [refreshSnapshots]);
 
   useEffect(() => {
     const bridge = window.planDesktop;
@@ -257,6 +265,42 @@ export function SettingsView() {
                 </select>
               </div>
             </div>
+
+            <div className="flex items-center justify-between gap-4 py-4">
+              <div>
+                <p className="text-body font-medium text-ink">完成时询问实际耗时</p>
+                <p className="text-caption text-ink-3 mt-0.5">
+                  未开启专注计时而直接勾选完成时，快捷记录真实用时
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={settings.askActualOnComplete}
+                onChange={() =>
+                  updateSettings({
+                    askActualOnComplete: !settings.askActualOnComplete,
+                  })
+                }
+                ariaLabel="切换完成时询问实际耗时"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-4">
+              <div>
+                <p className="text-body font-medium text-ink">历史估时偏差修正</p>
+                <p className="text-caption text-ink-3 mt-0.5">
+                  基于近 14 天真实耗时系数，修正明日容量条与今日预计完工时间
+                </p>
+              </div>
+              <ToggleSwitch
+                checked={settings.useEstimationBias}
+                onChange={() =>
+                  updateSettings({
+                    useEstimationBias: !settings.useEstimationBias,
+                  })
+                }
+                ariaLabel="切换历史估时偏差修正"
+              />
+            </div>
           </div>
         </section>
 
@@ -441,6 +485,8 @@ export function SettingsView() {
                   <p className="text-body font-medium text-ink">退出客户端</p>
                   <p className="num text-caption text-ink-3 mt-0.5">
                     v{desktopState.version}
+                    {desktopState.buildCommit ? ` (${desktopState.buildCommit})` : ''}
+                    {desktopState.isPortable ? ' · 便携版' : ' · 安装版'}
                   </p>
                 </div>
                 <button
@@ -503,6 +549,75 @@ export function SettingsView() {
               </div>
             </div>
 
+            <div className="py-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-body font-medium text-ink inline-flex items-center gap-1.5">
+                    <History className="h-3.5 w-3.5 text-ink-3" />
+                    本地快照
+                  </p>
+                  <p className="text-caption text-ink-3 mt-0.5">
+                    升级、导入或清空前自动保留最近 5 份快照，可一键回滚
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await createManualSnapshot();
+                    pushToast('已保存当前计划快照', 'success');
+                  }}
+                  className="btn btn-ghost text-accent shrink-0"
+                >
+                  保存快照
+                </button>
+              </div>
+
+              {snapshots.length > 0 && (
+                <div className="mt-3 divide-y divide-rule/50 rounded-[var(--radius-ctl)] bg-sunken/70 border border-rule/70 px-3.5">
+                  {snapshots.map((snap) => (
+                    <div
+                      key={snap.id}
+                      data-testid="snapshot-row"
+                      className="flex items-center justify-between gap-3 py-2.5 text-caption"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 text-ink">
+                          <span className="font-medium">
+                            {SNAPSHOT_REASON_LABELS[snap.reason]}
+                          </span>
+                          <span className="num text-ink-3">
+                            {new Date(snap.createdAt).toLocaleString('zh-CN', {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <p className="num text-ink-3 mt-0.5">
+                          {snap.taskCount} 项任务 · {snap.reviewCount} 条复盘 · Schema v
+                          {snap.schemaVersion}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await restoreFromSnapshot(snap.id);
+                          if (ok) {
+                            pushToast('已回滚至所选快照', 'success');
+                          }
+                        }}
+                        className="btn btn-ghost h-7 px-2.5 text-caption text-accent shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        回滚
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex items-center justify-between gap-4 py-4">
               <div>
                 <p className="text-body font-medium text-ink">清空本地数据</p>
@@ -561,6 +676,30 @@ export function SettingsView() {
                 </kbd>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Card 6: About & Build Info */}
+        <section aria-label="关于">
+          <h2 className="text-caption font-medium text-ink-3 mb-2.5 px-1">
+            关于
+          </h2>
+          <div className="card divide-y divide-rule/60 px-5">
+            <div className="flex items-center justify-between gap-4 py-4">
+              <div>
+                <p className="text-body font-medium text-ink">PlanTodo · 日计</p>
+                <p className="text-caption text-ink-3 mt-0.5">
+                  本地优先 · 现实预算 · 白昼节拍 · 晚间收尾
+                </p>
+              </div>
+              <span
+                data-testid="about-version"
+                className="num text-caption text-ink-2 bg-sunken border border-rule/70 rounded-[5px] px-2.5 py-1"
+              >
+                v{desktopState?.version ?? __APP_VERSION__} (
+                {desktopState?.buildCommit ?? __BUILD_COMMIT__})
+              </span>
+            </div>
           </div>
         </section>
       </div>

@@ -1,6 +1,7 @@
 export type TaskBucket = 'inbox' | 'planned';
 export type TaskTier = 'core' | 'optional';
 export type TaskStatus = 'todo' | 'done' | 'dropped';
+export type ActualTimeSource = 'timer' | 'manual';
 
 export type UnfinishedReason =
   | 'overestimated'
@@ -32,6 +33,9 @@ export interface Task {
   subtasks: Subtask[];
   postponedCount: number;
   sortOrder?: number;
+  scheduledStart?: string | null; // HH:mm optional timeblock on timeline (v2)
+  actualSource?: ActualTimeSource | null; // How actualMinutes was recorded (v2)
+  splitFromId?: string | null; // Parent task ID if split via postpone advice (v2)
   createdAt: string;
   completedAt: string | null;
 }
@@ -55,7 +59,7 @@ export interface DayReview {
   date: string;
   plannedMinutes: number;
   completedMinutes: number;
-  actualCompletedMinutes?: number; // Logged focus minutes on completed tasks
+  actualCompletedMinutes?: number; // Logged focus/manual minutes on completed tasks
   plannedCount: number;
   completedCount: number;
   corePlannedCount: number;
@@ -74,6 +78,9 @@ export interface UserSettings {
   notificationsEnabled: boolean;
   theme: ThemeMode;
   autoBackupDir?: string | null;
+  askActualOnComplete: boolean; // v2: prompt quick actual time if 0 on completion
+  useEstimationBias: boolean; // v2: show bias-adjusted capacity & finish projection
+  autoCheckUpdates?: boolean; // v2: desktop auto-check GitHub releases
 }
 
 export interface PlanData {
@@ -84,11 +91,31 @@ export interface PlanData {
   settings: UserSettings;
 }
 
+export const CURRENT_SCHEMA_VERSION = 2;
+
 export interface BackupSnapshot {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   exportedAt: string;
   data: PlanData;
 }
+
+export type LocalSnapshotReason =
+  | 'migration'
+  | 'before_import'
+  | 'before_clear'
+  | 'manual';
+
+export interface LocalSnapshotRecord {
+  id: string;
+  reason: LocalSnapshotReason;
+  schemaVersion: number;
+  createdAt: string;
+  taskCount: number;
+  reviewCount: number;
+  data: PlanData;
+}
+
+export const MAX_LOCAL_SNAPSHOTS = 5;
 
 export const MAX_CORE_TASKS = 3;
 
@@ -103,6 +130,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notificationsEnabled: false,
   theme: 'light',
   autoBackupDir: null,
+  askActualOnComplete: true,
+  useEstimationBias: true,
+  autoCheckUpdates: true,
 };
 
 export const UNFINISHED_REASON_LABELS: Record<UnfinishedReason, string> = {
@@ -110,6 +140,13 @@ export const UNFINISHED_REASON_LABELS: Record<UnfinishedReason, string> = {
   interrupted: '临时被打断',
   too_big: '任务太大难下手',
   priority_shift: '优先级变了',
+};
+
+export const SNAPSHOT_REASON_LABELS: Record<LocalSnapshotReason, string> = {
+  migration: '版本升级前备份',
+  before_import: '导入恢复前备份',
+  before_clear: '清空数据前备份',
+  manual: '手动快照',
 };
 
 export function createInitialPlanData(): PlanData {

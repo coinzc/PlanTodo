@@ -1,18 +1,35 @@
 import {
-  DEFAULT_SETTINGS,
+  CURRENT_SCHEMA_VERSION,
   type BackupSnapshot,
+  type LocalSnapshotReason,
+  type LocalSnapshotRecord,
   type PlanData,
 } from '@/types/domain';
+import { detectSchemaVersion, migrate } from '@/storage/migrations';
+
+export interface LoadResult {
+  data: PlanData | null;
+  migratedFrom?: number;
+  recoveredFromSnapshotAt?: string;
+}
 
 export interface PlanRepository {
   load(): Promise<PlanData | null>;
+  loadWithRecovery?(): Promise<LoadResult>;
   save(data: PlanData): Promise<void>;
   clear(): Promise<void>;
+  listSnapshots?(): Promise<LocalSnapshotRecord[]>;
+  createSnapshot?(
+    data: PlanData,
+    reason: LocalSnapshotReason,
+    schemaVersion?: number
+  ): Promise<LocalSnapshotRecord>;
+  restoreSnapshot?(snapshotId: string): Promise<PlanData | null>;
 }
 
 export function serializeBackup(data: PlanData): string {
   const snapshot: BackupSnapshot = {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
     data,
   };
@@ -27,38 +44,10 @@ export function parseBackup(rawJson: string): PlanData {
     throw new Error('JSON 格式无效，无法解析备份文件。');
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('备份文件内容为空或结构不正确。');
   }
 
-  const maybeSnapshot = parsed as Partial<BackupSnapshot>;
-  const candidate =
-    maybeSnapshot.schemaVersion === 1 && maybeSnapshot.data
-      ? maybeSnapshot.data
-      : (parsed as Partial<PlanData>);
-
-  if (!candidate || !Array.isArray(candidate.tasks)) {
-    throw new Error('备份文件缺少 tasks 数据列表。');
-  }
-
-  const dayPlans =
-    candidate.dayPlans && typeof candidate.dayPlans === 'object'
-      ? candidate.dayPlans
-      : {};
-  const reviews = Array.isArray(candidate.reviews) ? candidate.reviews : [];
-  const routines = Array.isArray(candidate.routines) ? candidate.routines : [];
-  const settings = {
-    ...DEFAULT_SETTINGS,
-    ...(candidate.settings && typeof candidate.settings === 'object'
-      ? candidate.settings
-      : {}),
-  };
-
-  return {
-    tasks: candidate.tasks,
-    dayPlans,
-    reviews,
-    routines,
-    settings,
-  };
+  const version = detectSchemaVersion(parsed);
+  return migrate(parsed, version);
 }

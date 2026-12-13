@@ -5,6 +5,7 @@ import {
   createInitialPlanData,
   type DayPlan,
   type DayReview,
+  type LocalSnapshotRecord,
   type PlanData,
   type RoutineTemplate,
   type ShutdownDecision,
@@ -221,6 +222,7 @@ export interface PlanStore extends PlanData {
   hydrated: boolean;
   toasts: ToastItem[];
   lastUndo: UndoEntry | null;
+  snapshots: LocalSnapshotRecord[];
 
   hydrate: () => Promise<void>;
   resetStoreForTests: (initial?: Partial<PlanData>) => void;
@@ -272,6 +274,9 @@ export interface PlanStore extends PlanData {
   clearAllData: () => Promise<void>;
   exportJson: () => string;
   importJson: (rawJson: string) => void;
+  refreshSnapshots: () => Promise<void>;
+  createManualSnapshot: () => Promise<void>;
+  restoreFromSnapshot: (snapshotId: string) => Promise<boolean>;
 
   pushToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   dismissToast: (id: string) => void;
@@ -282,9 +287,15 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   hydrated: false,
   toasts: [],
   lastUndo: null,
+  snapshots: [],
 
   hydrate: async () => {
-    const loaded = await activeRepository.load();
+    const loadRes = activeRepository.loadWithRecovery
+      ? await activeRepository.loadWithRecovery()
+      : { data: await activeRepository.load() };
+    const loaded = loadRes.data;
+    const snapshots = (await activeRepository.listSnapshots?.()) ?? [];
+
     if (loaded) {
       set({
         tasks: normalizeSortOrder(Array.isArray(loaded.tasks) ? loaded.tasks : []),
@@ -292,10 +303,19 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         reviews: Array.isArray(loaded.reviews) ? loaded.reviews : [],
         routines: Array.isArray(loaded.routines) ? loaded.routines : [],
         settings: { ...DEFAULT_SETTINGS, ...(loaded.settings ?? {}) },
+        snapshots,
         hydrated: true,
       });
     } else {
-      set({ hydrated: true });
+      set({ snapshots, hydrated: true });
+    }
+
+    if (loadRes.recoveredFromSnapshotAt) {
+      const hhmm = new Date(loadRes.recoveredFromSnapshotAt).toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      get().pushToast(`检测到本地数据异常，已从 ${hhmm} 的快照自动恢复`, 'warn');
     }
   },
 
@@ -310,6 +330,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       hydrated: true,
       toasts: [],
       lastUndo: null,
+      snapshots: [],
     });
   },
 
@@ -1011,9 +1032,14 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   },
 
   clearAllData: async () => {
+    const current = extractPlanData(get());
+    if (current.tasks.length > 0 || current.reviews.length > 0) {
+      await activeRepository.createSnapshot?.(current, 'before_clear');
+    }
     const currentTheme = get().settings.theme;
     const currentBackupDir = get().settings.autoBackupDir ?? null;
     const blank = createInitialPlanData();
+    const snapshots = (await activeRepository.listSnapshots?.()) ?? [];
     set({
       ...blank,
       settings: {
@@ -1021,6 +1047,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         theme: currentTheme,
         autoBackupDir: currentBackupDir,
       },
+      snapshots,
       hydrated: true,
       lastUndo: null,
     });
@@ -1031,6 +1058,12 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
 
   importJson: (rawJson) => {
     const parsed = parseBackup(rawJson);
+    const current = extractPlanData(get());
+    if (current.tasks.length > 0 || current.reviews.length > 0) {
+      void activeRepository
+        .createSnapshot?.(current, 'before_import')
+        .then(() => get().refreshSnapshots());
+    }
     set({
       tasks: normalizeSortOrder(parsed.tasks),
       dayPlans: parsed.dayPlans,
@@ -1041,6 +1074,33 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       lastUndo: null,
     });
     persistState(get());
+  },
+
+  refreshSnapshots: async () => {
+    const snapshots = (await activeRepository.listSnapshots?.()) ?? [];
+    set({ snapshots });
+  },
+
+  createManualSnapshot: async () => {
+    const current = extractPlanData(get());
+    await activeRepository.createSnapshot?.(current, 'manual');
+    await get().refreshSnapshots();
+  },
+
+  restoreFromSnapshot: async (snapshotId) => {
+    if (!activeRepository.restoreSnapshot) return false;
+    const restored = await activeRepository.restoreSnapshot(snapshotId);
+    if (!restored) return false;
+    set({
+      tasks: normalizeSortOrder(restored.tasks),
+      dayPlans: restored.dayPlans,
+      reviews: restored.reviews,
+      routines: restored.routines,
+      settings: { ...DEFAULT_SETTINGS, ...(restored.settings ?? {}) },
+      lastUndo: null,
+    });
+    await get().refreshSnapshots();
+    return true;
   },
 
   pushToast: (message, tone = 'info', action) => {
