@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Lock, Pin, X } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import { formatMinutes, formatTimeHHMM } from '@/utils/date';
@@ -11,6 +11,7 @@ import {
 } from '@/utils/schedule';
 
 const HOUR_PX = 48;
+const TOP_INSET = 10;
 
 interface TodayTimelineProps {
   tasks: Task[];
@@ -82,6 +83,7 @@ export function TodayTimeline({
   onFocusTask,
 }: TodayTimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [hoverSnapMin, setHoverSnapMin] = useState<number | null>(null);
 
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -110,7 +112,7 @@ export function TodayTimeline({
   const rulerStartMin = displayStartHour * 60;
   const rulerEndMin = displayEndHour * 60;
   const totalHours = Math.max(1, displayEndHour - displayStartHour);
-  const trackHeight = totalHours * HOUR_PX;
+  const trackHeight = totalHours * HOUR_PX + TOP_INSET * 2;
 
   const hours = useMemo(
     () => Array.from({ length: totalHours + 1 }, (_, i) => displayStartHour + i),
@@ -125,20 +127,27 @@ export function TodayTimeline({
   const computeSnappedMinutes = (clientY: number): number => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect) return dayStartMin;
-    const relY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+    const relY = Math.max(0, Math.min(totalHours * HOUR_PX, clientY - rect.top - TOP_INSET));
     const rawMin = rulerStartMin + (relY / HOUR_PX) * 60;
     return snapMinutesToGrid(rawMin, 15, rulerStartMin, Math.min(23 * 60 + 45, rulerEndMin - 15));
   };
 
   const nowOffsetPx =
     nowMin >= rulerStartMin && nowMin <= rulerEndMin
-      ? ((nowMin - rulerStartMin) / 60) * HOUR_PX
+      ? TOP_INSET + ((nowMin - rulerStartMin) / 60) * HOUR_PX
       : null;
 
   const dayEndOffsetPx =
     displayEndHour > dayEndHour
-      ? ((dayEndMin - rulerStartMin) / 60) * HOUR_PX
+      ? TOP_INSET + ((dayEndMin - rulerStartMin) / 60) * HOUR_PX
       : null;
+
+  // Auto-scroll timeline near current time on initial open
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || nowOffsetPx === null) return;
+    el.scrollTop = Math.max(0, nowOffsetPx - 120);
+  }, [displayStartHour]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeCount = tasks.filter((t) => t.status !== 'dropped').length;
   const hasScheduled = tasks.some(
@@ -215,7 +224,7 @@ export function TodayTimeline({
       </div>
 
       {/* Vertical Timeline Track */}
-      <div className="max-h-[460px] overflow-y-auto pr-1 -mr-1">
+      <div ref={scrollRef} className="max-h-[460px] overflow-y-auto pr-1 -mr-1">
         <div
           ref={trackRef}
           data-testid="timeline-track"
@@ -239,7 +248,7 @@ export function TodayTimeline({
         >
           {/* Hour Grid Lines */}
           {hours.map((h) => {
-            const top = (h - displayStartHour) * HOUR_PX;
+            const top = TOP_INSET + (h - displayStartHour) * HOUR_PX;
             return (
               <div
                 key={h}
@@ -285,7 +294,7 @@ export function TodayTimeline({
             <div
               className="pointer-events-none absolute left-10 right-0 z-30 border-t-2 border-accent"
               style={{
-                top: `${((hoverSnapMin - rulerStartMin) / 60) * HOUR_PX}px`,
+                top: `${TOP_INSET + ((hoverSnapMin - rulerStartMin) / 60) * HOUR_PX}px`,
               }}
             >
               <span className="num -mt-5 inline-block rounded bg-accent px-1.5 py-0.5 text-[11px] font-medium text-on-accent shadow-card">
@@ -299,7 +308,7 @@ export function TodayTimeline({
             {positionedBlocks.map((block) => {
               const clampedStart = Math.max(rulerStartMin, Math.min(rulerEndMin - 10, block.start));
               const clampedEnd = Math.max(clampedStart + 10, Math.min(rulerEndMin, block.end));
-              const top = ((clampedStart - rulerStartMin) / 60) * HOUR_PX + 1;
+              const top = TOP_INSET + ((clampedStart - rulerStartMin) / 60) * HOUR_PX + 1;
               const height = Math.max(22, ((clampedEnd - clampedStart) / 60) * HOUR_PX - 2);
               const widthPct = 100 / block.totalCols;
               const leftPct = block.col * widthPct;

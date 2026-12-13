@@ -7,11 +7,11 @@ interface CompletionHeatmapProps {
   onSelectDate?: (dateKey: string) => void;
 }
 
-const CELL = 13;
-const GAP = 3;
+const CELL = 14;
+const GAP = 4;
 const STEP = CELL + GAP;
-const LEFT_PAD = 24;
-const TOP_PAD = 20;
+const LEFT_PAD = 26;
+const TOP_PAD = 22;
 const WEEKDAY_LABELS: Array<{ row: number; text: string }> = [
   { row: 0, text: '一' },
   { row: 2, text: '三' },
@@ -77,9 +77,9 @@ export function CompletionHeatmap({
     >
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h2 className="text-title font-semibold text-ink">近半年完成热力图</h2>
+          <h2 className="text-title font-semibold text-ink">年度完成热力图</h2>
           <p className="num text-caption text-ink-3 mt-0.5">
-            活跃 {activeDaysCount} 天 · 核心全清 {fullCoreDaysCount} 天
+            近 52 周活跃 {activeDaysCount} 天 · 核心全清 {fullCoreDaysCount} 天
           </p>
         </div>
 
@@ -109,8 +109,8 @@ export function CompletionHeatmap({
           height={svgHeight}
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           role="img"
-          aria-label="26 周每日计划完成热力图"
-          className="block"
+          aria-label="52 周每日计划完成热力图"
+          className="w-full min-w-[740px] h-auto block"
         >
           {/* Month Header Labels */}
           {monthLabels.map((m) => (

@@ -49,7 +49,7 @@ export function ReviewView({ now }: ReviewViewProps) {
   );
 
   const heatmapCells = useMemo(
-    () => buildHeatmap(reviews, tasks, todayKey, 26),
+    () => buildHeatmap(reviews, tasks, todayKey, 52),
     [reviews, tasks, todayKey]
   );
 
