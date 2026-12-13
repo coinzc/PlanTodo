@@ -7,6 +7,8 @@ export interface DesktopBridgeState {
   fullScreen?: boolean;
   shortcut: string;
   version: string;
+  buildCommit?: string;
+  isPortable?: boolean;
 }
 
 export interface AutoBackupResult {

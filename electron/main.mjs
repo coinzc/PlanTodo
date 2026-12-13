@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,8 +25,42 @@ const distDir = path.join(rootDir, 'dist');
 const isDev =
   !app.isPackaged &&
   (process.argv.includes('--dev') || process.env.PLAN_DESKTOP_DEV === '1');
+const isDebug = process.env.PLANTODO_DEBUG === '1' || isDev;
+const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
 const SHORTCUT_ACCELERATOR = 'CommandOrControl+Alt+P';
 const SHORTCUT_LABEL = 'Ctrl+Alt+P';
+
+function debugLog(...args) {
+  if (isDebug) {
+    console.log('[PlanTodo]', ...args);
+  }
+}
+
+function resolveBuildCommit() {
+  try {
+    const infoPath = path.join(distDir, 'build-info.json');
+    if (fs.existsSync(infoPath)) {
+      const parsed = JSON.parse(fs.readFileSync(infoPath, 'utf-8'));
+      if (typeof parsed.buildCommit === 'string' && parsed.buildCommit) {
+        return parsed.buildCommit;
+      }
+    }
+  } catch {
+    // Ignore read error
+  }
+  try {
+    return execSync('git rev-parse --short HEAD', {
+      cwd: rootDir,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return 'unknown';
+  }
+}
+
+const BUILD_COMMIT = resolveBuildCommit();
 
 const NORMAL_MIN_W = 400;
 const NORMAL_MIN_H = 640;
@@ -64,6 +99,7 @@ let isMiniMode = false;
 let isFullScreen = false;
 let normalBounds = null;
 let currentIsDark = false;
+let currentThemeMode = 'light';
 let titleBarOverride = null;
 let trayHintShown = false;
 let currentTrayTooltip = `PlanTodo · 日计（${SHORTCUT_LABEL} 唤起）`;
@@ -180,6 +216,8 @@ function getDesktopStatePayload() {
     fullScreen: isFullScreen,
     shortcut: SHORTCUT_LABEL,
     version: app.getVersion(),
+    buildCommit: BUILD_COMMIT,
+    isPortable,
   };
 }
 
@@ -188,8 +226,19 @@ function broadcastDesktopState() {
   mainWindow.webContents.send('desktop:state-changed', getDesktopStatePayload());
 }
 
+function isHexDark(hex) {
+  const clean = typeof hex === 'string' ? hex.replace('#', '') : '';
+  if (clean.length < 6) return false;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+}
+
 function applyTitleBarColors(bg, symbol) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  debugLog('applyTitleBarColors', { bg, symbol, isMiniMode, isFullScreen });
   mainWindow.setBackgroundColor(bg);
   if (typeof mainWindow.setTitleBarOverlay === 'function') {
     try {
@@ -198,8 +247,8 @@ function applyTitleBarColors(bg, symbol) {
         symbolColor: symbol,
         height: isMiniMode ? 28 : 34,
       });
-    } catch {
-      // Non-Windows or unsupported overlay
+    } catch (err) {
+      debugLog('setTitleBarOverlay unsupported or failed', err);
     }
   }
 }
@@ -207,15 +256,18 @@ function applyTitleBarColors(bg, symbol) {
 function applyTitleBarTheme(isDark) {
   currentIsDark = Boolean(isDark);
   if (titleBarOverride) {
+    nativeTheme.themeSource = isHexDark(titleBarOverride.color) ? 'dark' : 'light';
     applyTitleBarColors(titleBarOverride.color, titleBarOverride.symbolColor);
     return;
   }
+  nativeTheme.themeSource = currentThemeMode;
   const bg = currentIsDark ? '#111513' : '#FAF8F4';
   const symbol = currentIsDark ? '#BCC6C1' : '#4A514D';
   applyTitleBarColors(bg, symbol);
 }
 
 function setTitleBarOverride(override) {
+  debugLog('setTitleBarOverride IPC received', override);
   if (
     override &&
     typeof override === 'object' &&
@@ -228,6 +280,7 @@ function setTitleBarOverride(override) {
       color: override.color,
       symbolColor: override.symbolColor,
     };
+    nativeTheme.themeSource = isHexDark(titleBarOverride.color) ? 'dark' : 'light';
     applyTitleBarColors(titleBarOverride.color, titleBarOverride.symbolColor);
     return;
   }
@@ -372,8 +425,9 @@ function createMainWindow() {
   const saved = loadWindowState();
   currentAlwaysOnTop = saved.alwaysOnTop;
   currentIsDark = saved.isDark;
+  currentThemeMode = currentIsDark ? 'dark' : 'light';
   trayHintShown = saved.trayHintShown;
-  nativeTheme.themeSource = currentIsDark ? 'dark' : 'light';
+  nativeTheme.themeSource = currentThemeMode;
 
   const initialBg = currentIsDark ? '#111513' : '#FAF8F4';
   const initialSymbol = currentIsDark ? '#BCC6C1' : '#4A514D';
@@ -427,15 +481,22 @@ function createMainWindow() {
   };
   mainWindow.on('resize', scheduleSave);
   mainWindow.on('move', scheduleSave);
+  const refreshTitleBar = () => applyTitleBarTheme(currentIsDark);
   mainWindow.on('enter-full-screen', () => {
     isFullScreen = true;
+    refreshTitleBar();
     broadcastDesktopState();
   });
   mainWindow.on('leave-full-screen', () => {
     isFullScreen = false;
-    applyTitleBarTheme(currentIsDark);
+    refreshTitleBar();
     broadcastDesktopState();
   });
+  mainWindow.on('restore', refreshTitleBar);
+  mainWindow.on('focus', refreshTitleBar);
+  mainWindow.on('show', refreshTitleBar);
+  mainWindow.on('maximize', refreshTitleBar);
+  mainWindow.on('unmaximize', refreshTitleBar);
 
   // Minimize cleanly to system tray on window close
   mainWindow.on('close', (event) => {
@@ -494,7 +555,7 @@ function registerIpcHandlers() {
     if (!payload || typeof payload !== 'object') return;
     const mode = payload.mode;
     if (mode === 'light' || mode === 'dark' || mode === 'system') {
-      nativeTheme.themeSource = mode;
+      currentThemeMode = mode;
     }
     applyTitleBarTheme(Boolean(payload.isDark));
     saveWindowState();

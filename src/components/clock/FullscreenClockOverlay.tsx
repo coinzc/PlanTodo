@@ -139,7 +139,7 @@ export function FullscreenClockOverlay({
     return () => {
       setOverlay(null);
     };
-  }, [open, theme.id, theme.bg, theme.muted]);
+  }, [open, theme.id, theme.bg, theme.muted, isFullscreen]);
 
   // Sync fullscreen state (Electron IPC or Web Fullscreen API)
   useEffect(() => {
