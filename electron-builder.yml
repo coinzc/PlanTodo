@@ -37,3 +37,7 @@ nsis:
   installerHeaderIcon: build/icon.ico
 portable:
   artifactName: PlanTodo-${version}-Portable.exe
+publish:
+  provider: github
+  owner: coinzc
+  repo: PlanTodo

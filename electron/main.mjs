@@ -18,6 +18,7 @@ import {
   screen,
   shell,
 } from 'electron';
+import { initDesktopUpdater } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -82,6 +83,12 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
+
+// Isolated userData directory for Playwright Electron smoke tests
+const isE2ETest = Boolean(process.env.PLANTODO_TEST_USER_DATA);
+if (isE2ETest && process.env.PLANTODO_TEST_USER_DATA) {
+  app.setPath('userData', process.env.PLANTODO_TEST_USER_DATA);
+}
 
 // Enforce single desktop instance
 const gotSingleLock = app.requestSingleInstanceLock();
@@ -218,6 +225,7 @@ function getDesktopStatePayload() {
     version: app.getVersion(),
     buildCommit: BUILD_COMMIT,
     isPortable,
+    titleBarOverride,
   };
 }
 
@@ -282,10 +290,12 @@ function setTitleBarOverride(override) {
     };
     nativeTheme.themeSource = isHexDark(titleBarOverride.color) ? 'dark' : 'light';
     applyTitleBarColors(titleBarOverride.color, titleBarOverride.symbolColor);
+    broadcastDesktopState();
     return;
   }
   titleBarOverride = null;
   applyTitleBarTheme(currentIsDark);
+  broadcastDesktopState();
 }
 
 function setAlwaysOnTop(nextValue) {
@@ -621,23 +631,36 @@ app.on('second-instance', () => {
   showAndFocusWindow();
 });
 
+let desktopUpdater = null;
+
 app.whenReady().then(() => {
   registerAppProtocol();
   registerIpcHandlers();
+  desktopUpdater = initDesktopUpdater({
+    getMainWindow: () => mainWindow,
+    isPortable,
+    onBeforeInstall: () => {
+      isQuitting = true;
+      saveWindowState();
+    },
+    debugLog,
+  });
   createMainWindow();
-  createTray();
-
-  try {
-    globalShortcut.register(SHORTCUT_ACCELERATOR, () => {
-      toggleWindowVisibility();
-    });
-  } catch {
-    // Shortcut registration failure is non-fatal
+  if (!isE2ETest) {
+    createTray();
+    try {
+      globalShortcut.register(SHORTCUT_ACCELERATOR, () => {
+        toggleWindowVisibility();
+      });
+    } catch {
+      // Shortcut registration failure is non-fatal
+    }
   }
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
+  desktopUpdater?.dispose();
   saveWindowState();
 });
 

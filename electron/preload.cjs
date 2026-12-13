@@ -14,6 +14,16 @@ contextBridge.exposeInMainWorld('planDesktop', {
   chooseBackupDir: () => ipcRenderer.invoke('desktop:choose-backup-dir'),
   writeAutoBackup: (dirPath, jsonContent, dateKey) =>
     ipcRenderer.invoke('desktop:write-auto-backup', { dirPath, jsonContent, dateKey }),
+  getUpdateStatus: () => ipcRenderer.invoke('desktop:update-get-status'),
+  checkForUpdates: () => ipcRenderer.invoke('desktop:update-check'),
+  installUpdate: () => ipcRenderer.invoke('desktop:update-install'),
+  setAutoCheckUpdates: (enabled) =>
+    ipcRenderer.send('desktop:update-set-auto', Boolean(enabled)),
+  onUpdateStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('desktop:update-status', listener);
+    return () => ipcRenderer.removeListener('desktop:update-status', listener);
+  },
   quit: () => ipcRenderer.send('desktop:quit'),
   onStateChanged: (callback) => {
     const listener = (_event, state) => callback(state);

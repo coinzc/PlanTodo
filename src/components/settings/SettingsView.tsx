@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { History, Minus, Plus, RotateCcw } from 'lucide-react';
-import type { DesktopBridgeState } from '@/types/desktop';
+import { Download, History, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import type { DesktopBridgeState, DesktopUpdateStatus } from '@/types/desktop';
 import { SNAPSHOT_REASON_LABELS, type ThemeMode } from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
 import { formatHM, getLocalDateKey } from '@/utils/date';
@@ -56,6 +56,7 @@ export function SettingsView() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [desktopState, setDesktopState] = useState<DesktopBridgeState | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(null);
 
   useEffect(() => {
     void refreshSnapshots();
@@ -65,7 +66,15 @@ export function SettingsView() {
     const bridge = window.planDesktop;
     if (!bridge) return;
     void bridge.getState().then(setDesktopState);
-    return bridge.onStateChanged(setDesktopState);
+    if (bridge.getUpdateStatus) {
+      void bridge.getUpdateStatus().then(setUpdateStatus);
+    }
+    const unsubState = bridge.onStateChanged(setDesktopState);
+    const unsubUpdate = bridge.onUpdateStatus?.(setUpdateStatus);
+    return () => {
+      unsubState();
+      unsubUpdate?.();
+    };
   }, []);
 
   const handleToggleNotifications = async () => {
@@ -700,6 +709,90 @@ export function SettingsView() {
                 {desktopState?.buildCommit ?? __BUILD_COMMIT__})
               </span>
             </div>
+
+            {desktopState && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-body font-medium text-ink">版本更新</p>
+                    <p className="text-caption text-ink-3 mt-0.5">
+                      {updateStatus?.message ??
+                        (desktopState.isPortable
+                          ? '便携版支持检查新版并一键跳转 GitHub 下载页'
+                          : '从 GitHub Release 检查并后台下载新版安装包')}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(updateStatus?.phase === 'downloaded' ||
+                      updateStatus?.phase === 'available') && (
+                      <button
+                        type="button"
+                        onClick={() => void window.planDesktop?.installUpdate?.()}
+                        className="btn btn-primary"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {updateStatus.phase === 'downloaded'
+                          ? `重启更新 v${updateStatus.latestVersion}`
+                          : `前往下载 v${updateStatus.latestVersion}`}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={
+                        updateStatus?.phase === 'checking' ||
+                        updateStatus?.phase === 'downloading'
+                      }
+                      onClick={async () => {
+                        const res = await window.planDesktop?.checkForUpdates?.();
+                        if (res) {
+                          setUpdateStatus(res);
+                          if (res.phase === 'up_to_date') {
+                            pushToast('当前已是最新版本', 'info');
+                          } else if (res.phase === 'error' && res.message) {
+                            pushToast(res.message, 'warn');
+                          }
+                        }
+                      }}
+                      className="btn btn-ghost"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${
+                          updateStatus?.phase === 'checking' ||
+                          updateStatus?.phase === 'downloading'
+                            ? 'animate-spin'
+                            : ''
+                        }`}
+                      />
+                      {updateStatus?.phase === 'downloading'
+                        ? `下载中 ${updateStatus.percent ?? 0}%`
+                        : updateStatus?.phase === 'checking'
+                          ? '检查中...'
+                          : '检查更新'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 py-4">
+                  <div>
+                    <p className="text-body font-medium text-ink">自动检查新版本</p>
+                    <p className="text-caption text-ink-3 mt-0.5">
+                      启动后静默检查 GitHub Release，绝不未经同意自动重启
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={settings.autoCheckUpdates ?? true}
+                    onChange={() =>
+                      updateSettings({
+                        autoCheckUpdates: !(settings.autoCheckUpdates ?? true),
+                      })
+                    }
+                    ariaLabel="切换自动检查新版本"
+                  />
+                </div>
+              </>
+            )}
           </div>
         </section>
       </div>

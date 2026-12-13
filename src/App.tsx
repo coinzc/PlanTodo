@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NavTab } from '@/types/domain';
 import { sortTasksByOrder, usePlanStore } from '@/store/usePlanStore';
 import { useClockAndAlerts } from '@/hooks/useClockAndAlerts';
@@ -32,6 +32,8 @@ export function App() {
   const dayPlans = usePlanStore((s) => s.dayPlans);
   const settings = usePlanStore((s) => s.settings);
   const toggleTaskDone = usePlanStore((s) => s.toggleTaskDone);
+  const pushToast = usePlanStore((s) => s.pushToast);
+  const notifiedUpdateVerRef = useRef<string | null>(null);
 
   useEffect(() => {
     void hydrate();
@@ -43,6 +45,52 @@ export function App() {
     void bridge.getState().then((s) => setMiniMode(Boolean(s.miniMode)));
     return bridge.onStateChanged((s) => setMiniMode(Boolean(s.miniMode)));
   }, []);
+
+  // Sync auto-check updates preference & show non-intrusive toast when an update is ready
+  useEffect(() => {
+    window.planDesktop?.setAutoCheckUpdates?.(settings.autoCheckUpdates ?? true);
+  }, [settings.autoCheckUpdates]);
+
+  useEffect(() => {
+    const bridge = window.planDesktop;
+    if (!bridge?.onUpdateStatus) return;
+    return bridge.onUpdateStatus((status) => {
+      if (
+        status.phase === 'downloaded' &&
+        status.latestVersion &&
+        notifiedUpdateVerRef.current !== `dl:${status.latestVersion}`
+      ) {
+        notifiedUpdateVerRef.current = `dl:${status.latestVersion}`;
+        pushToast(
+          `新版本 v${status.latestVersion} 已就绪，重启即可完成更新`,
+          'success',
+          {
+            label: '立即重启',
+            onClick: () => {
+              void bridge.installUpdate?.();
+            },
+          }
+        );
+      } else if (
+        status.phase === 'available' &&
+        status.isPortable &&
+        status.latestVersion &&
+        notifiedUpdateVerRef.current !== `av:${status.latestVersion}`
+      ) {
+        notifiedUpdateVerRef.current = `av:${status.latestVersion}`;
+        pushToast(
+          `发现新版本 v${status.latestVersion}（便携版请下载覆盖）`,
+          'info',
+          {
+            label: '打开下载页',
+            onClick: () => {
+              void bridge.installUpdate?.();
+            },
+          }
+        );
+      }
+    });
+  }, [pushToast]);
 
   const openClock = useCallback((mode?: ClockMode) => {
     setClockInitialMode(mode);
