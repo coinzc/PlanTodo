@@ -23,16 +23,7 @@ export function ActualTimePrompt({
   );
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-dismiss after 8 seconds of inactivity unless user opened custom input
-  useEffect(() => {
-    if (customOpen) return;
-    const timer = window.setTimeout(() => {
-      onSkip();
-    }, 8000);
-    return () => window.clearTimeout(timer);
-  }, [customOpen, onSkip]);
-
-  // Quick numeric keys 1-4 & Escape
+  // Quick numeric keys 1-4 & Escape (no stressful silent auto-dismiss)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -44,6 +35,7 @@ export function ActualTimePrompt({
 
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onSkip();
         return;
       }
@@ -52,22 +44,26 @@ export function ActualTimePrompt({
 
       if (e.key === '1') {
         e.preventDefault();
+        e.stopPropagation();
         onSelectMinutes(sameMin);
       } else if (e.key === '2') {
         e.preventDefault();
+        e.stopPropagation();
         onSelectMinutes(plus50Min);
       } else if (e.key === '3') {
         e.preventDefault();
+        e.stopPropagation();
         setCustomOpen(true);
         window.setTimeout(() => inputRef.current?.focus(), 0);
       } else if (e.key === '4') {
         e.preventDefault();
+        e.stopPropagation();
         onSkip();
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [customOpen, onSelectMinutes, onSkip, plus50Min, sameMin]);
 
   const submitCustom = () => {

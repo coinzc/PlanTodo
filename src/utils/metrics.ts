@@ -7,6 +7,8 @@ export interface BudgetSummary {
   coreMinutes: number;
   optionalMinutes: number;
   totalMinutes: number;
+  eventMinutes: number;
+  eventCount: number;
   completedMinutes: number;
   effectiveCompletedMinutes: number; // Includes partial credit from focus time & subtasks
   budgetMinutes: number;
@@ -50,15 +52,18 @@ export function getDayBudgetSummary(
   budgetMinutes: number
 ): BudgetSummary {
   const activeTasks = dayTasks.filter((t) => t.status !== 'dropped');
-  const coreTasks = activeTasks.filter((t) => t.tier === 'core');
-  const optionalTasks = activeTasks.filter((t) => t.tier === 'optional');
+  const eventTasks = activeTasks.filter((t) => t.kind === 'event');
+  const focusTasks = activeTasks.filter((t) => t.kind !== 'event');
+  const coreTasks = focusTasks.filter((t) => t.tier === 'core');
+  const optionalTasks = focusTasks.filter((t) => t.tier === 'optional');
 
   const coreMinutes = coreTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
   const optionalMinutes = optionalTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
   const totalMinutes = coreMinutes + optionalMinutes;
-  const completedTasks = activeTasks.filter((t) => t.status === 'done');
+  const eventMinutes = eventTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+  const completedTasks = focusTasks.filter((t) => t.status === 'done');
   const completedMinutes = completedTasks.reduce((sum, t) => sum + t.estimatedMinutes, 0);
-  const effectiveCompletedMinutes = getEffectiveCompletedMinutes(activeTasks);
+  const effectiveCompletedMinutes = getEffectiveCompletedMinutes(focusTasks);
 
   const safeBudget = Math.max(30, budgetMinutes);
   const usagePercent = Math.round((totalMinutes / safeBudget) * 100);
@@ -75,13 +80,15 @@ export function getDayBudgetSummary(
     coreMinutes,
     optionalMinutes,
     totalMinutes,
+    eventMinutes,
+    eventCount: eventTasks.length,
     completedMinutes,
     effectiveCompletedMinutes,
     budgetMinutes: safeBudget,
     remainingMinutes,
     usagePercent,
     coreCount: coreTasks.length,
-    totalCount: activeTasks.length,
+    totalCount: focusTasks.length,
     completedCount: completedTasks.length,
     status,
   };

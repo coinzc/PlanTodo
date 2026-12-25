@@ -12,10 +12,12 @@ import {
   type ShutdownDecision,
   type Task,
   type TaskBucket,
+  type TaskKind,
   type TaskTier,
   type UnfinishedReason,
   type UserSettings,
 } from '@/types/domain';
+import type { ParsedCalendarEvent } from '@/utils/icsParser';
 import { defaultPlanRepository } from '@/storage/indexedDbAdapter';
 import { isValidHHMM } from '@/storage/migrations';
 import {
@@ -25,6 +27,7 @@ import {
 } from '@/storage/repository';
 import { buildDemoPlanData } from '@/storage/demoData';
 import { addDays, createId, getLocalDateKey } from '@/utils/date';
+import { getPendingMatchingRoutines, sanitizeDaysOfWeek } from '@/utils/routines';
 
 export type ToastTone = 'info' | 'success' | 'warn';
 
@@ -116,6 +119,7 @@ function countCoreTasksForDate(
       t.bucket === 'planned' &&
       t.plannedDate === dateKey &&
       t.tier === 'core' &&
+      t.kind !== 'event' &&
       t.status !== 'dropped'
   ).length;
 }
@@ -149,7 +153,11 @@ function buildReviewMetricsForDate(
   | 'coreCompletedCount'
 > {
   const dayTasks = tasks.filter(
-    (t) => t.bucket === 'planned' && t.plannedDate === date && t.status !== 'dropped'
+    (t) =>
+      t.bucket === 'planned' &&
+      t.plannedDate === date &&
+      t.kind !== 'event' &&
+      t.status !== 'dropped'
   );
   const completedTasks = dayTasks.filter((t) => t.status === 'done');
   const coreTasks = dayTasks.filter((t) => t.tier === 'core');
@@ -197,12 +205,16 @@ export interface AddTaskInput {
   plannedDate?: string | null;
   tier?: TaskTier;
   estimatedMinutes?: number;
+  scheduledStart?: string | null;
+  kind?: TaskKind;
 }
 
 export interface AddRoutineInput {
   title: string;
   estimatedMinutes: number;
   defaultTier?: TaskTier;
+  daysOfWeek?: number[];
+  defaultScheduledStart?: string | null;
 }
 
 export interface ShutdownSubmission {
@@ -220,8 +232,32 @@ export interface MultiDayShutdownSubmission {
   note: string;
 }
 
+const DEMO_FLAG_KEY = 'plantodo_demo_mode_v1';
+
+function readDemoFlag(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(DEMO_FLAG_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDemoFlag(flag: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (flag) {
+      window.localStorage.setItem(DEMO_FLAG_KEY, '1');
+    } else {
+      window.localStorage.removeItem(DEMO_FLAG_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface PlanStore extends PlanData {
   hydrated: boolean;
+  isDemoMode: boolean;
   toasts: ToastItem[];
   lastUndo: UndoEntry | null;
   snapshots: LocalSnapshotRecord[];
@@ -233,8 +269,17 @@ export interface PlanStore extends PlanData {
   addTask: (input: AddTaskInput) => MutationResult<Task>;
   updateTask: (
     taskId: string,
-    patch: Partial<Pick<Task, 'title' | 'estimatedMinutes' | 'tier' | 'plannedDate' | 'bucket'>>
+    patch: Partial<
+      Pick<
+        Task,
+        'title' | 'notes' | 'estimatedMinutes' | 'tier' | 'plannedDate' | 'bucket' | 'kind'
+      >
+    >
   ) => MutationResult;
+  importCalendarEvents: (events: ParsedCalendarEvent[]) => {
+    addedCount: number;
+    skippedCount: number;
+  };
   swapCoreTask: (incomingTaskId: string, outgoingCoreTaskId: string) => MutationResult;
   reorderTask: (
     sourceId: string,
@@ -268,21 +313,36 @@ export interface PlanStore extends PlanData {
   dismissActualPrompt: () => void;
 
   addRoutine: (input: AddRoutineInput) => MutationResult<RoutineTemplate>;
+  updateRoutine: (
+    routineId: string,
+    patch: Partial<
+      Pick<
+        RoutineTemplate,
+        'title' | 'estimatedMinutes' | 'defaultTier' | 'daysOfWeek' | 'defaultScheduledStart'
+      >
+    >
+  ) => MutationResult;
   deleteRoutine: (routineId: string) => void;
   applyRoutineToDate: (
     routineId: string,
     dateKey: string,
     overrideTier?: TaskTier
   ) => MutationResult<Task>;
+  applyMatchingRoutinesToDate: (dateKey: string) => {
+    addedCount: number;
+    totalMinutes: number;
+  };
 
   completeShutdown: (submission: ShutdownSubmission) => DayReview;
   completeMultiDayShutdown: (submission: MultiDayShutdownSubmission) => DayReview[];
+  updateReviewNote: (date: string, note: string) => void;
   getUnclosedPastDate: (todayKey?: string) => string | null;
   getUnclosedPastDates: (todayKey?: string) => string[];
 
   undo: () => boolean;
   updateSettings: (patch: Partial<UserSettings>) => void;
   loadDemoData: () => void;
+  dismissDemoMode: () => void;
   clearAllData: () => Promise<void>;
   exportJson: () => string;
   importJson: (rawJson: string) => void;
@@ -297,6 +357,7 @@ export interface PlanStore extends PlanData {
 export const usePlanStore = create<PlanStore>((set, get) => ({
   ...createInitialPlanData(),
   hydrated: false,
+  isDemoMode: readDemoFlag(),
   toasts: [],
   lastUndo: null,
   snapshots: [],
@@ -341,6 +402,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       routines: initial?.routines ?? blank.routines,
       settings: { ...DEFAULT_SETTINGS, ...(initial?.settings ?? {}) },
       hydrated: true,
+      isDemoMode: false,
       toasts: [],
       lastUndo: null,
       snapshots: [],
@@ -355,7 +417,9 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     const state = get();
     const bucket = input.bucket;
     const plannedDate = bucket === 'planned' ? (input.plannedDate ?? getLocalDateKey()) : null;
-    const tier: TaskTier = bucket === 'planned' ? (input.tier ?? 'optional') : 'optional';
+    const isEvent = bucket === 'planned' && input.kind === 'event';
+    const tier: TaskTier =
+      bucket === 'planned' && !isEvent ? (input.tier ?? 'optional') : 'optional';
     const estimatedMinutes = Math.max(5, Math.min(480, Math.round(input.estimatedMinutes ?? 30)));
 
     if (bucket === 'planned' && plannedDate && tier === 'core') {
@@ -363,6 +427,11 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         return { ok: false, reason: 'CORE_LIMIT_REACHED' };
       }
     }
+
+    const scheduledStart =
+      bucket === 'planned' && isValidHHMM(input.scheduledStart)
+        ? input.scheduledStart
+        : undefined;
 
     const newTask: Task = {
       id: createId('task'),
@@ -376,6 +445,8 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       subtasks: [],
       postponedCount: 0,
       sortOrder: nextSortOrder(state.tasks),
+      ...(scheduledStart ? { scheduledStart } : {}),
+      ...(isEvent ? { kind: 'event' as const } : {}),
       createdAt: new Date().toISOString(),
       completedAt: null,
     };
@@ -386,7 +457,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       const plan = ensureDayPlan(nextDayPlans, plannedDate, state.settings.defaultBudgetMinutes);
       nextDayPlans[plannedDate] = {
         ...plan,
-        activeTaskId: plan.activeTaskId ?? newTask.id,
+        activeTaskId: isEvent ? plan.activeTaskId : (plan.activeTaskId ?? newTask.id),
       };
     }
 
@@ -414,7 +485,18 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     const nextBucket = patch.bucket ?? target.bucket;
     const nextDate =
       nextBucket === 'inbox' ? null : (patch.plannedDate ?? target.plannedDate);
-    const nextTier = nextBucket === 'inbox' ? 'optional' : (patch.tier ?? target.tier);
+    const nextKind: TaskKind | undefined =
+      nextBucket === 'inbox'
+        ? undefined
+        : patch.kind !== undefined
+          ? patch.kind === 'event'
+            ? 'event'
+            : undefined
+          : target.kind;
+    const nextTier =
+      nextBucket === 'inbox' || nextKind === 'event'
+        ? 'optional'
+        : (patch.tier ?? target.tier);
 
     if (nextBucket === 'planned' && nextDate && nextTier === 'core') {
       if (countCoreTasksForDate(state.tasks, nextDate, taskId) >= MAX_CORE_TASKS) {
@@ -424,23 +506,33 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
 
     const nextTitle =
       patch.title !== undefined ? patch.title.trim() || target.title : target.title;
+    const nextNotes =
+      patch.notes !== undefined
+        ? patch.notes.trim() || undefined
+        : target.notes;
     const nextEstimate =
       patch.estimatedMinutes !== undefined
         ? Math.max(5, Math.min(480, Math.round(patch.estimatedMinutes)))
         : target.estimatedMinutes;
 
-    const nextTasks = state.tasks.map((t) =>
-      t.id === taskId
-        ? {
-            ...t,
-            title: nextTitle,
-            bucket: nextBucket,
-            plannedDate: nextDate,
-            tier: nextTier,
-            estimatedMinutes: nextEstimate,
-          }
-        : t
-    );
+    const nextTasks = state.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const updated: Task = {
+        ...t,
+        title: nextTitle,
+        notes: nextNotes,
+        bucket: nextBucket,
+        plannedDate: nextDate,
+        tier: nextTier,
+        estimatedMinutes: nextEstimate,
+      };
+      if (nextKind === 'event') {
+        updated.kind = 'event';
+      } else {
+        delete updated.kind;
+      }
+      return updated;
+    });
 
     let nextReviews = syncClosedReviewIfNeeded(
       state.reviews,
@@ -460,6 +552,42 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     set({ tasks: nextTasks, reviews: nextReviews });
     persistState(get());
     return { ok: true };
+  },
+
+  importCalendarEvents: (events) => {
+    const state = get();
+    const existingKeys = new Set(
+      state.tasks
+        .filter((t) => t.bucket === 'planned' && t.plannedDate && t.status !== 'dropped')
+        .map(
+          (t) =>
+            `${t.plannedDate}|${t.scheduledStart ?? ''}|${t.title.trim().toLowerCase()}`
+        )
+    );
+
+    let addedCount = 0;
+    let skippedCount = 0;
+    for (const ev of events) {
+      const key = `${ev.dateKey}|${ev.startHHMM}|${ev.title.trim().toLowerCase()}`;
+      if (existingKeys.has(key)) {
+        skippedCount += 1;
+        continue;
+      }
+      const res = get().addTask({
+        title: ev.title,
+        bucket: 'planned',
+        plannedDate: ev.dateKey,
+        tier: 'optional',
+        estimatedMinutes: ev.durationMinutes,
+        scheduledStart: ev.startHHMM,
+        kind: 'event',
+      });
+      if (res.ok) {
+        existingKeys.add(key);
+        addedCount += 1;
+      }
+    }
+    return { addedCount, skippedCount };
   },
 
   swapCoreTask: (incomingTaskId, outgoingCoreTaskId) => {
@@ -613,6 +741,14 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
           : latest.pendingActualPromptTaskId,
     });
     persistState(get());
+    if (nextStatus === 'done') {
+      get().pushToast(`已完成「${target.title}」`, 'success', {
+        label: '撤销',
+        onClick: () => {
+          get().undo();
+        },
+      });
+    }
   },
 
   dropTask: (taskId) => {
@@ -1041,11 +1177,17 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   addRoutine: (input) => {
     const title = input.title.trim();
     if (!title) return { ok: false, reason: 'INVALID' };
+    const daysOfWeek = sanitizeDaysOfWeek(input.daysOfWeek);
+    const defaultScheduledStart = isValidHHMM(input.defaultScheduledStart)
+      ? input.defaultScheduledStart
+      : undefined;
     const routine: RoutineTemplate = {
       id: createId('rtn'),
       title,
       estimatedMinutes: Math.max(5, Math.min(480, Math.round(input.estimatedMinutes))),
       defaultTier: input.defaultTier ?? 'optional',
+      ...(daysOfWeek ? { daysOfWeek } : {}),
+      ...(defaultScheduledStart ? { defaultScheduledStart } : {}),
       createdAt: new Date().toISOString(),
     };
     set((state) => ({
@@ -1053,6 +1195,45 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     }));
     persistState(get());
     return { ok: true, data: routine };
+  },
+
+  updateRoutine: (routineId, patch) => {
+    const state = get();
+    const target = state.routines.find((r) => r.id === routineId);
+    if (!target) return { ok: false, reason: 'NOT_FOUND' };
+    const nextTitle =
+      patch.title !== undefined ? patch.title.trim() || target.title : target.title;
+    const nextMinutes =
+      patch.estimatedMinutes !== undefined
+        ? Math.max(5, Math.min(480, Math.round(patch.estimatedMinutes)))
+        : target.estimatedMinutes;
+    const nextDays =
+      patch.daysOfWeek !== undefined
+        ? sanitizeDaysOfWeek(patch.daysOfWeek)
+        : target.daysOfWeek;
+    const nextSlot =
+      patch.defaultScheduledStart !== undefined
+        ? isValidHHMM(patch.defaultScheduledStart)
+          ? patch.defaultScheduledStart
+          : undefined
+        : target.defaultScheduledStart;
+    set({
+      routines: state.routines.map((r) => {
+        if (r.id !== routineId) return r;
+        const updated: RoutineTemplate = {
+          id: r.id,
+          title: nextTitle,
+          estimatedMinutes: nextMinutes,
+          defaultTier: patch.defaultTier ?? r.defaultTier,
+          createdAt: r.createdAt,
+        };
+        if (nextDays) updated.daysOfWeek = nextDays;
+        if (nextSlot) updated.defaultScheduledStart = nextSlot;
+        return updated;
+      }),
+    });
+    persistState(get());
+    return { ok: true };
   },
 
   deleteRoutine: (routineId) => {
@@ -1072,7 +1253,26 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       plannedDate: dateKey,
       tier: overrideTier ?? routine.defaultTier,
       estimatedMinutes: routine.estimatedMinutes,
+      scheduledStart: routine.defaultScheduledStart,
     });
+  },
+
+  applyMatchingRoutinesToDate: (dateKey) => {
+    const state = get();
+    const pending = getPendingMatchingRoutines(state.routines, state.tasks, dateKey);
+    let addedCount = 0;
+    let totalMinutes = 0;
+    for (const rtn of pending) {
+      let res = get().applyRoutineToDate(rtn.id, dateKey, rtn.defaultTier);
+      if (!res.ok && res.reason === 'CORE_LIMIT_REACHED') {
+        res = get().applyRoutineToDate(rtn.id, dateKey, 'optional');
+      }
+      if (res.ok) {
+        addedCount += 1;
+        totalMinutes += rtn.estimatedMinutes;
+      }
+    }
+    return { addedCount, totalMinutes };
   },
 
   completeShutdown: ({ date, decisions, reasons, note }) => {
@@ -1100,13 +1300,14 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     }
 
     const latest = get();
-    const generatedReviews: DayReview[] = sortedDates.map((d) => {
+    const generatedReviews: DayReview[] = sortedDates.map((d, idx) => {
       const metrics = buildReviewMetricsForDate(latest.tasks, d);
+      const isPrimaryDate = idx === sortedDates.length - 1;
       return {
         date: d,
         ...metrics,
-        reasons,
-        note: note.trim(),
+        reasons: isPrimaryDate ? reasons : [],
+        note: isPrimaryDate ? note.trim() : '',
         closedAt,
       };
     });
@@ -1118,6 +1319,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         t.bucket !== 'planned' ||
         !t.plannedDate ||
         !dateSet.has(t.plannedDate) ||
+        t.kind === 'event' ||
         t.status !== 'todo'
       ) {
         return t;
@@ -1191,6 +1393,15 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     return generatedReviews;
   },
 
+  updateReviewNote: (date, note) => {
+    set((state) => ({
+      reviews: state.reviews.map((r) =>
+        r.date === date ? { ...r, note: note.trim() } : r
+      ),
+    }));
+    persistState(get());
+  },
+
   getUnclosedPastDates: (todayKey = getLocalDateKey()) => {
     const state = get();
     const candidateDates = new Set<string>();
@@ -1199,6 +1410,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         task.bucket === 'planned' &&
         task.plannedDate &&
         task.plannedDate < todayKey &&
+        task.kind !== 'event' &&
         task.status === 'todo'
       ) {
         const plan = state.dayPlans[task.plannedDate];
@@ -1237,9 +1449,16 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
   },
 
   loadDemoData: () => {
+    const current = extractPlanData(get());
+    if ((current.tasks.length > 0 || current.reviews.length > 0) && !get().isDemoMode) {
+      void activeRepository
+        .createSnapshot?.(current, 'before_clear')
+        .then(() => get().refreshSnapshots());
+    }
     const demo = buildDemoPlanData();
     const currentTheme = get().settings.theme;
     const currentBackupDir = get().settings.autoBackupDir ?? null;
+    writeDemoFlag(true);
     set({
       ...demo,
       settings: {
@@ -1248,20 +1467,27 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         autoBackupDir: currentBackupDir,
       },
       hydrated: true,
+      isDemoMode: true,
       lastUndo: null,
     });
     persistState(get());
   },
 
+  dismissDemoMode: () => {
+    writeDemoFlag(false);
+    set({ isDemoMode: false });
+  },
+
   clearAllData: async () => {
     const current = extractPlanData(get());
-    if (current.tasks.length > 0 || current.reviews.length > 0) {
+    if ((current.tasks.length > 0 || current.reviews.length > 0) && !get().isDemoMode) {
       await activeRepository.createSnapshot?.(current, 'before_clear');
     }
     const currentTheme = get().settings.theme;
     const currentBackupDir = get().settings.autoBackupDir ?? null;
     const blank = createInitialPlanData();
     const snapshots = (await activeRepository.listSnapshots?.()) ?? [];
+    writeDemoFlag(false);
     set({
       ...blank,
       settings: {
@@ -1271,6 +1497,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       },
       snapshots,
       hydrated: true,
+      isDemoMode: false,
       lastUndo: null,
     });
     await activeRepository.clear();
@@ -1286,6 +1513,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
         .createSnapshot?.(current, 'before_import')
         .then(() => get().refreshSnapshots());
     }
+    writeDemoFlag(false);
     set({
       tasks: normalizeSortOrder(parsed.tasks),
       dayPlans: parsed.dayPlans,
@@ -1293,6 +1521,7 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
       routines: parsed.routines,
       settings: parsed.settings,
       hydrated: true,
+      isDemoMode: false,
       lastUndo: null,
     });
     persistState(get());
@@ -1313,12 +1542,14 @@ export const usePlanStore = create<PlanStore>((set, get) => ({
     if (!activeRepository.restoreSnapshot) return false;
     const restored = await activeRepository.restoreSnapshot(snapshotId);
     if (!restored) return false;
+    writeDemoFlag(false);
     set({
       tasks: normalizeSortOrder(restored.tasks),
       dayPlans: restored.dayPlans,
       reviews: restored.reviews,
       routines: restored.routines,
       settings: { ...DEFAULT_SETTINGS, ...(restored.settings ?? {}) },
+      isDemoMode: false,
       lastUndo: null,
     });
     await get().refreshSnapshots();

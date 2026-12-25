@@ -8,16 +8,17 @@ export interface TimelineBlock {
   start: number; // minutes since 00:00
   end: number; // minutes since 00:00
   durationMinutes: number;
-  kind: 'scheduled' | 'projected' | 'done';
+  kind: 'scheduled' | 'projected' | 'done' | 'event';
   overflow: boolean;
   scheduledStart: string | null;
 }
 
 export interface DayProjection {
   blocks: TimelineBlock[];
-  projectedFinish: number | null; // minutes since 00:00, null when no todo tasks remain
+  projectedFinish: number | null; // minutes since 00:00, null when no todo focus tasks remain
   overflowMinutes: number;
   remainingMinutes: number;
+  eventMinutes: number;
 }
 
 export function parseHHMMToMinutes(hhmm: string | null | undefined): number | null {
@@ -103,9 +104,37 @@ export function projectDay(
   const occupied: Interval[] = [];
   let remainingMinutes = 0;
   let overdueCarryMinutes = 0;
+  let eventMinutes = 0;
 
-  // 1. Done tasks that had an explicit scheduledStart stay visible as faded blocks
+  const cursorStart = Math.max(nowMin, dayStartMin);
+
+  // 0. Fixed calendar events / meetings occupy timeline intervals so focus tasks route around them
   for (const task of activeTasks) {
+    if (task.kind !== 'event') continue;
+    eventMinutes += task.estimatedMinutes;
+    const schedMin = parseHHMMToMinutes(task.scheduledStart);
+    if (schedMin === null) continue;
+    const dur = Math.max(10, task.estimatedMinutes);
+    const end = schedMin + dur;
+    blocks.push({
+      taskId: task.id,
+      title: task.title,
+      tier: 'optional',
+      start: schedMin,
+      end,
+      durationMinutes: dur,
+      kind: 'event',
+      overflow: end > dayEndMin,
+      scheduledStart: task.scheduledStart ?? null,
+    });
+    if (end > cursorStart) {
+      occupied.push({ start: Math.max(schedMin, cursorStart), end });
+    }
+  }
+
+  // 1. Done focus tasks that had an explicit scheduledStart stay visible as faded blocks
+  const focusTasks = activeTasks.filter((t) => t.kind !== 'event');
+  for (const task of focusTasks) {
     if (task.status !== 'done') continue;
     const schedMin = parseHHMMToMinutes(task.scheduledStart);
     if (schedMin === null) continue;
@@ -126,8 +155,8 @@ export function projectDay(
     });
   }
 
-  // 2. Scheduled todo tasks are pinned at their user-chosen start time
-  const todoTasks = activeTasks.filter((t) => t.status === 'todo');
+  // 2. Scheduled todo focus tasks are pinned at their user-chosen start time
+  const todoTasks = focusTasks.filter((t) => t.status === 'todo');
   const scheduledTodos = todoTasks
     .map((task) => ({
       task,
@@ -135,8 +164,6 @@ export function projectDay(
     }))
     .filter((x): x is { task: Task; schedMin: number } => x.schedMin !== null)
     .sort((a, b) => a.schedMin - b.schedMin);
-
-  const cursorStart = Math.max(nowMin, dayStartMin);
 
   for (const { task, schedMin } of scheduledTodos) {
     const dur = getRemainingTaskMinutes(task, safeBias);
@@ -202,13 +229,13 @@ export function projectDay(
       projectedFinish: null,
       overflowMinutes: 0,
       remainingMinutes: 0,
+      eventMinutes,
     };
   }
 
-  const maxTodoEnd = occupied.reduce(
-    (max, iv) => (iv.end > max ? iv.end : max),
-    unscheduledCursor
-  );
+  const maxTodoEnd = blocks
+    .filter((b) => b.kind === 'scheduled' || b.kind === 'projected')
+    .reduce((max, b) => (b.end > max ? b.end : max), unscheduledCursor);
   const projectedFinish = Math.max(nowMin, maxTodoEnd);
   const overflowMinutes = Math.max(0, projectedFinish - dayEndMin);
 
@@ -217,5 +244,6 @@ export function projectDay(
     projectedFinish,
     overflowMinutes,
     remainingMinutes,
+    eventMinutes,
   };
 }

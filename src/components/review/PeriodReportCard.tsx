@@ -103,7 +103,7 @@ export function PeriodReportCard({
               <button
                 type="button"
                 onClick={() => onAdoptBudget(report.recommendedBudgetMinutes!)}
-                className="text-caption font-medium text-accent hover:underline cursor-pointer"
+                className="rounded-[5px] bg-accent-tint px-2 py-0.5 text-caption font-medium text-accent hover:bg-accent hover:text-on-accent transition-colors cursor-pointer"
               >
                 采纳
               </button>
@@ -115,7 +115,7 @@ export function PeriodReportCard({
             : formatHM(defaultBudgetMinutes)}
         </p>
         <p className="num mt-2 text-caption text-ink-3">
-          按真实日均产出 +10% 缓冲推算
+          日均产出 +10% 缓冲建议
         </p>
       </div>
     </div>

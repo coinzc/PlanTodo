@@ -85,27 +85,29 @@ export function DayPacingBar({
             </span>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {/* Top Track: Elapsed Day Time */}
-            <div className="relative h-1.5 w-full rounded-full bg-rule overflow-hidden">
+            <div className="relative h-2 w-full rounded-full bg-rule overflow-hidden">
               <div
                 className="h-full rounded-full bg-ink-3/70 transition-all duration-500"
                 style={{ width: `${pacing.elapsedPercent}%` }}
               />
             </div>
 
-            {/* Check-in tick notches */}
+            {/* Check-in tick notches (interactive hover tooltip) */}
             {checkpoints.map((cp) => (
               <div
                 key={cp.time}
                 title={`核对节点 ${cp.time}`}
-                className="pointer-events-none absolute top-[7px] h-1.5 w-px bg-rule-strong"
+                className="group/cp absolute top-0 bottom-0 z-10 w-3 -ml-1.5 flex items-center justify-center cursor-help"
                 style={{ left: `${cp.percent}%` }}
-              />
+              >
+                <span className="h-2.5 w-[2px] rounded-full bg-ink-3/60 group-hover/cp:bg-ink transition-colors" />
+              </div>
             ))}
 
             {/* Bottom Track: Completed Plan Duration + Amber Lag Hatch */}
-            <div className="relative h-1.5 w-full rounded-full bg-rule overflow-hidden">
+            <div className="relative h-2 w-full rounded-full bg-rule overflow-hidden">
               {isLagging && (
                 <div
                   className="hatch-amber absolute inset-y-0 transition-all duration-500"

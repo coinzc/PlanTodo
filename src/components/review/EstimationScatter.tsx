@@ -12,7 +12,7 @@ interface EstimationScatterProps {
 
 const W = 420;
 const H = 240;
-const PAD_L = 42;
+const PAD_L = 50;
 const PAD_R = 18;
 const PAD_T = 16;
 const PAD_B = 34;
@@ -52,6 +52,34 @@ export function EstimationScatter({
   // Bias line endpoint (y = bias * x clipped to box [0..maxAxis, 0..maxAxis])
   const biasEndX = bias > 1 ? maxAxis / bias : maxAxis;
   const biasEndY = bias > 1 ? maxAxis : maxAxis * bias;
+
+  // Deterministic micro-offset for points sharing identical (estimated, actual) coordinates
+  const positionedPoints = useMemo(() => {
+    const groups = new Map<string, EstimationPoint[]>();
+    for (const pt of points) {
+      const key = `${pt.estimated}:${pt.actual}`;
+      const list = groups.get(key) ?? [];
+      list.push(pt);
+      groups.set(key, list);
+    }
+    return points.map((pt) => {
+      const key = `${pt.estimated}:${pt.actual}`;
+      const siblings = groups.get(key) ?? [pt];
+      const idx = siblings.indexOf(pt);
+      const count = siblings.length;
+      if (count <= 1) {
+        return { pt, dx: 0, dy: 0, count };
+      }
+      const angle = (idx / count) * Math.PI * 2;
+      const spread = Math.min(6, 2.8 + count * 0.6);
+      return {
+        pt,
+        dx: Math.cos(angle) * spread,
+        dy: Math.sin(angle) * spread,
+        count,
+      };
+    });
+  }, [points]);
 
   const activePoint = selected ?? points[points.length - 1] ?? null;
 
@@ -183,10 +211,10 @@ export function EstimationScatter({
                 />
               )}
 
-              {/* Task Scatter Dots */}
-              {points.map((pt) => {
-                const cx = toX(pt.estimated);
-                const cy = toY(pt.actual);
+              {/* Task Scatter Dots (with overlap micro-jitter so stacked tasks stay clickable) */}
+              {positionedPoints.map(({ pt, dx, dy }) => {
+                const cx = Math.max(PAD_L + 4, Math.min(W - PAD_R - 4, toX(pt.estimated) + dx));
+                const cy = Math.max(PAD_T + 4, Math.min(H - PAD_B - 4, toY(pt.actual) + dy));
                 const isOverrun = pt.ratio > 1.3;
                 const isActive = activePoint?.taskId === pt.taskId;
 
@@ -215,6 +243,20 @@ export function EstimationScatter({
                 );
               })}
             </svg>
+          </div>
+
+          {/* Reference Line Legend */}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-[11px] text-ink-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block w-4 border-t border-dashed border-rule-strong" />
+              理想线 (1:1)
+            </span>
+            {biasSamples >= 5 && Math.abs(bias - 1) >= 0.06 && (
+              <span className="inline-flex items-center gap-1.5 text-amber">
+                <span className="inline-block w-4 border-t border-dashed border-amber-bar" />
+                个人偏差 ({bias.toFixed(2)}×)
+              </span>
+            )}
           </div>
 
           {/* Active Point Inspector Bar */}

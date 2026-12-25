@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Pause, Play, RotateCcw } from 'lucide-react';
+import { Check, Coffee, Pause, Play, Plus, RotateCcw, SkipForward } from 'lucide-react';
 import type { Task } from '@/types/domain';
 import type { ClockThemePalette } from '@/components/clock/clockThemes';
 import {
@@ -39,6 +39,66 @@ function playFreeTimerChime(): void {
   }
 }
 
+const FREE_TIMER_STORAGE_KEY = 'plantodo_clock_free_timer_v1';
+
+interface PersistedFreeTimer {
+  hoursInput: number;
+  minsInput: number;
+  secsInput: number;
+  freeTotalSec: number;
+  freeElapsedBeforeSec: number;
+  freeRunning: boolean;
+  freeStartedAt: number | null;
+}
+
+function loadFreeTimer(): PersistedFreeTimer {
+  const fallback: PersistedFreeTimer = {
+    hoursInput: 0,
+    minsInput: 5,
+    secsInput: 0,
+    freeTotalSec: 5 * 60,
+    freeElapsedBeforeSec: 0,
+    freeRunning: false,
+    freeStartedAt: null,
+  };
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(FREE_TIMER_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedFreeTimer>;
+    const freeTotalSec = Math.max(1, Number(parsed.freeTotalSec) || 300);
+    const freeElapsedBeforeSec = Math.max(
+      0,
+      Math.min(freeTotalSec, Number(parsed.freeElapsedBeforeSec) || 0)
+    );
+    const freeRunning = Boolean(parsed.freeRunning && parsed.freeStartedAt);
+    const freeStartedAt =
+      freeRunning && typeof parsed.freeStartedAt === 'number'
+        ? parsed.freeStartedAt
+        : null;
+    return {
+      hoursInput: Math.max(0, Math.min(23, Number(parsed.hoursInput) || 0)),
+      minsInput: Math.max(0, Math.min(59, Number(parsed.minsInput) ?? 5)),
+      secsInput: Math.max(0, Math.min(59, Number(parsed.secsInput) || 0)),
+      freeTotalSec,
+      freeElapsedBeforeSec,
+      freeRunning,
+      freeStartedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveFreeTimer(state: PersistedFreeTimer): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(FREE_TIMER_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function ClockFocusTimer({
   theme,
   activeTask,
@@ -52,23 +112,53 @@ export function ClockFocusTimer({
   // Linked PlanTodo focus timer store
   const timerTaskId = useFocusTimerStore((s) => s.taskId);
   const timerMode = useFocusTimerStore((s) => s.mode);
+  const timerPreset = useFocusTimerStore((s) => s.preset);
+  const timerPhase = useFocusTimerStore((s) => s.phase);
   const targetSeconds = useFocusTimerStore((s) => s.targetSeconds);
   const elapsedSeconds = useFocusTimerStore((s) => s.elapsedSeconds);
   const running = useFocusTimerStore((s) => s.running);
   const toggleRun = useFocusTimerStore((s) => s.toggleRun);
   const startForTask = useFocusTimerStore((s) => s.startForTask);
   const resetFocus = useFocusTimerStore((s) => s.reset);
+  const extendMinutes = useFocusTimerStore((s) => s.extendMinutes);
+  const startBreak = useFocusTimerStore((s) => s.startBreak);
+  const skipBreak = useFocusTimerStore((s) => s.skipBreak);
   const flushRecordedMinutes = useFocusTimerStore((s) => s.flushRecordedMinutes);
 
-  // Free countdown state (default 00:05:00)
-  const [hoursInput, setHoursInput] = useState(0);
-  const [minsInput, setMinsInput] = useState(5);
-  const [secsInput, setSecsInput] = useState(0);
-  const [freeTotalSec, setFreeTotalSec] = useState(5 * 60);
-  const [freeElapsedBeforeSec, setFreeElapsedBeforeSec] = useState(0);
-  const [freeRunning, setFreeRunning] = useState(false);
-  const [freeStartedAt, setFreeStartedAt] = useState<number | null>(null);
+  // Free countdown state (persisted so closing & reopening clock never loses a running timer)
+  const initialFree = loadFreeTimer();
+  const [hoursInput, setHoursInput] = useState(initialFree.hoursInput);
+  const [minsInput, setMinsInput] = useState(initialFree.minsInput);
+  const [secsInput, setSecsInput] = useState(initialFree.secsInput);
+  const [freeTotalSec, setFreeTotalSec] = useState(initialFree.freeTotalSec);
+  const [freeElapsedBeforeSec, setFreeElapsedBeforeSec] = useState(
+    initialFree.freeElapsedBeforeSec
+  );
+  const [freeRunning, setFreeRunning] = useState(initialFree.freeRunning);
+  const [freeStartedAt, setFreeStartedAt] = useState<number | null>(
+    initialFree.freeStartedAt
+  );
   const [freeTickNow, setFreeTickNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    saveFreeTimer({
+      hoursInput,
+      minsInput,
+      secsInput,
+      freeTotalSec,
+      freeElapsedBeforeSec,
+      freeRunning,
+      freeStartedAt,
+    });
+  }, [
+    hoursInput,
+    minsInput,
+    secsInput,
+    freeTotalSec,
+    freeElapsedBeforeSec,
+    freeRunning,
+    freeStartedAt,
+  ]);
 
   const effectiveSubMode = subMode === 'task' && activeTask ? 'task' : 'custom';
 
@@ -124,18 +214,34 @@ export function ClockFocusTimer({
     setFreeTotalSec(configured);
   }, [hoursInput, minsInput, secsInput]);
 
+  const isBreakPhase = timerPhase === 'break';
   const remainingEstMinutes = activeTask ? getRemainingEstimateMinutes(activeTask) : 25;
   const isSameTimerTask = Boolean(activeTask && timerTaskId === activeTask.id);
-  const isTaskRunning = running && isSameTimerTask;
+  const isRingingThisTask = timerPhase === 'ringing' && isSameTimerTask;
+  const isTaskRunning = running && (isBreakPhase || isSameTimerTask);
 
   const handleToggleTask = useCallback(() => {
-    if (!activeTask) return;
-    if (!isSameTimerTask) {
-      startForTask(activeTask.id, remainingEstMinutes, timerMode);
-    } else {
-      toggleRun(activeTask.id, remainingEstMinutes);
+    if (isBreakPhase) {
+      toggleRun();
+      return;
     }
-  }, [activeTask, isSameTimerTask, remainingEstMinutes, startForTask, timerMode, toggleRun]);
+    if (!activeTask) return;
+    const startMin = timerPreset === 'pomodoro' ? 25 : remainingEstMinutes;
+    if (!isSameTimerTask) {
+      startForTask(activeTask.id, startMin, timerMode, timerPreset);
+    } else {
+      toggleRun(activeTask.id, startMin);
+    }
+  }, [
+    activeTask,
+    isBreakPhase,
+    isSameTimerTask,
+    remainingEstMinutes,
+    startForTask,
+    timerMode,
+    timerPreset,
+    toggleRun,
+  ]);
 
   const handleCompleteTask = useCallback(() => {
     if (!activeTask) return;
@@ -171,13 +277,15 @@ export function ClockFocusTimer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [effectiveSubMode, handleToggleTask, resetFocus, resetFree, toggleFree]);
 
-  const taskDisplaySeconds = isSameTimerTask
-    ? timerMode === 'countdown'
-      ? Math.max(0, targetSeconds - elapsedSeconds)
-      : elapsedSeconds
-    : timerMode === 'countdown'
-      ? remainingEstMinutes * 60
-      : 0;
+  const taskDisplaySeconds = isBreakPhase
+    ? Math.max(0, targetSeconds - elapsedSeconds)
+    : isSameTimerTask
+      ? timerMode === 'countdown'
+        ? Math.max(0, targetSeconds - elapsedSeconds)
+        : elapsedSeconds
+      : timerMode === 'countdown'
+        ? (timerPreset === 'pomodoro' ? 25 : remainingEstMinutes) * 60
+        : 0;
 
   const shownSeconds =
     effectiveSubMode === 'task'
@@ -228,19 +336,28 @@ export function ClockFocusTimer({
         </div>
       )}
 
-      {/* Linked Task Title */}
-      {effectiveSubMode === 'task' && activeTask && (
+      {/* Linked Task Title or Break Header */}
+      {effectiveSubMode === 'task' && (isBreakPhase || activeTask) && (
         <div className="mb-4 max-w-2xl px-6 text-center">
           <p
             className="text-base sm:text-xl font-medium truncate"
-            style={{ color: theme.fg }}
+            style={{ color: isBreakPhase ? theme.accent : theme.fg }}
           >
-            {activeTask.title}
+            {isBreakPhase
+              ? '番茄休息 · 放松眼睛与肩颈'
+              : activeTask?.title}
           </p>
           <p className="num mt-1 text-xs" style={{ color: theme.muted }}>
-            预估 {formatHM(activeTask.estimatedMinutes)}
-            {activeTask.actualMinutes > 0 &&
-              ` · 已投入 ${formatHM(activeTask.actualMinutes)}`}
+            {isBreakPhase
+              ? '休息时长不计入任务工时'
+              : activeTask && (
+                  <>
+                    预估 {formatHM(activeTask.estimatedMinutes)}
+                    {activeTask.actualMinutes > 0 &&
+                      ` · 已投入 ${formatHM(activeTask.actualMinutes)}`}
+                    {isRingingThisTask && ' · 本轮已到点'}
+                  </>
+                )}
           </p>
         </div>
       )}
@@ -361,7 +478,51 @@ export function ClockFocusTimer({
           </button>
         )}
 
-        {effectiveSubMode === 'task' && activeTask && (
+        {effectiveSubMode === 'task' && isBreakPhase && (
+          <button
+            type="button"
+            onClick={skipBreak}
+            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-medium transition-opacity cursor-pointer hover:opacity-90"
+            style={{
+              color: theme.accent,
+              border: `1px solid ${theme.border}`,
+            }}
+          >
+            <SkipForward className="h-4 w-4" />
+            跳过休息
+          </button>
+        )}
+
+        {effectiveSubMode === 'task' && isRingingThisTask && activeTask && (
+          <>
+            <button
+              type="button"
+              onClick={() => extendMinutes(5, activeTask.id)}
+              className="inline-flex items-center gap-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-opacity cursor-pointer hover:opacity-90 num"
+              style={{
+                color: theme.fg,
+                border: `1px solid ${theme.border}`,
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              5m 续钟
+            </button>
+            <button
+              type="button"
+              onClick={() => startBreak(5)}
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-medium transition-opacity cursor-pointer hover:opacity-90"
+              style={{
+                color: theme.accent,
+                border: `1px solid ${theme.border}`,
+              }}
+            >
+              <Coffee className="h-4 w-4" />
+              休息 5m
+            </button>
+          </>
+        )}
+
+        {effectiveSubMode === 'task' && !isBreakPhase && activeTask && (
           <button
             type="button"
             onClick={handleCompleteTask}

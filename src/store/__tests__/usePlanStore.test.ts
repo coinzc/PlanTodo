@@ -176,6 +176,13 @@ describe('usePlanStore core domain rules', () => {
       });
       expect(usePlanStore.getState().getUnclosedPastDates(today)).toEqual([]);
       expect(usePlanStore.getState().tasks.find((t) => t.id === t1.data.id)?.plannedDate).toBe(today);
+      // Multi-day catchup should only attach reasons/note to the latest date instead of duplicating across all days
+      const revD1 = usePlanStore.getState().reviews.find((r) => r.date === d1);
+      const revD2 = usePlanStore.getState().reviews.find((r) => r.date === d2);
+      expect(revD1?.reasons).toEqual([]);
+      expect(revD1?.note).toBe('');
+      expect(revD2?.reasons).toEqual(['interrupted']);
+      expect(revD2?.note).toBe('周末补收尾');
     }
 
     // Closed-out review auto-sync (adding & completing a task after today is closed out)
@@ -191,10 +198,11 @@ describe('usePlanStore core domain rules', () => {
     const rtn = store.addRoutine({ title: '晨间阅读', estimatedMinutes: 30, defaultTier: 'optional' });
     expect(rtn.ok).toBe(true);
     if (rtn.ok) {
+      expect(store.updateRoutine(rtn.data.id, { title: '晨间深度阅读', estimatedMinutes: 45 }).ok).toBe(true);
       const applied = store.applyRoutineToDate(rtn.data.id, '2026-12-10');
       expect(applied.ok).toBe(true);
       expect(
-        usePlanStore.getState().tasks.some((t) => t.plannedDate === '2026-12-10' && t.title === '晨间阅读')
+        usePlanStore.getState().tasks.some((t) => t.plannedDate === '2026-12-10' && t.title === '晨间深度阅读' && t.estimatedMinutes === 45)
       ).toBe(true);
     }
   });
@@ -252,5 +260,49 @@ describe('usePlanStore core domain rules', () => {
     store.undo();
     expect(usePlanStore.getState().tasks.find((t) => t.id === big.data.id)?.status).toBe('todo');
     expect(usePlanStore.getState().tasks.filter((t) => t.splitFromId === big.data.id)).toHaveLength(0);
+  });
+
+  it('batch-applies weekday-matching routines with defaultScheduledStart idempotently and reschedules without postponing', () => {
+    const store = usePlanStore.getState();
+    // 2026-12-21 is Monday (1), 2026-12-26 is Saturday (6)
+    const monday = '2026-12-21';
+    const saturday = '2026-12-26';
+
+    const r1 = store.addRoutine({
+      title: '工作日晨间同步',
+      estimatedMinutes: 30,
+      defaultTier: 'optional',
+      daysOfWeek: [1, 2, 3, 4, 5],
+      defaultScheduledStart: '09:30',
+    });
+    const r2 = store.addRoutine({
+      title: '周末整理复盘',
+      estimatedMinutes: 45,
+      defaultTier: 'optional',
+      daysOfWeek: [0, 6],
+    });
+    expect(r1.ok && r2.ok).toBe(true);
+
+    const firstBatch = store.applyMatchingRoutinesToDate(monday);
+    expect(firstBatch.addedCount).toBe(1);
+    expect(firstBatch.totalMinutes).toBe(30);
+
+    const mondayTasks = usePlanStore
+      .getState()
+      .tasks.filter((t) => t.plannedDate === monday);
+    expect(mondayTasks).toHaveLength(1);
+    expect(mondayTasks[0].title).toBe('工作日晨间同步');
+    expect(mondayTasks[0].scheduledStart).toBe('09:30');
+
+    // Second click on same day should be idempotent (no duplicates)
+    const secondBatch = store.applyMatchingRoutinesToDate(monday);
+    expect(secondBatch.addedCount).toBe(0);
+
+    // Voluntary reschedule to Saturday must NOT increment postponedCount
+    const moveRes = store.moveTaskToDate(mondayTasks[0].id, saturday, 'optional');
+    expect(moveRes.ok).toBe(true);
+    const moved = usePlanStore.getState().tasks.find((t) => t.id === mondayTasks[0].id);
+    expect(moved?.plannedDate).toBe(saturday);
+    expect(moved?.postponedCount).toBe(0);
   });
 });

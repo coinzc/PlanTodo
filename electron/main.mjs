@@ -30,6 +30,8 @@ const isDebug = process.env.PLANTODO_DEBUG === '1' || isDev;
 const isPortable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
 const SHORTCUT_ACCELERATOR = 'CommandOrControl+Alt+P';
 const SHORTCUT_LABEL = 'Ctrl+Alt+P';
+const QUICK_CAPTURE_ACCELERATOR = 'CommandOrControl+Alt+N';
+const QUICK_CAPTURE_LABEL = 'Ctrl+Alt+N';
 
 function debugLog(...args) {
   if (isDebug) {
@@ -109,6 +111,7 @@ let currentIsDark = false;
 let currentThemeMode = 'light';
 let titleBarOverride = null;
 let trayHintShown = false;
+let quickCaptureReturnState = null;
 let currentTrayTooltip = `PlanTodo · 日计（${SHORTCUT_LABEL} 唤起）`;
 
 function getStateFilePath() {
@@ -134,9 +137,9 @@ function loadWindowState() {
     const raw = fs.readFileSync(getStateFilePath(), 'utf-8');
     const parsed = JSON.parse(raw);
     const width =
-      typeof parsed.width === 'number' ? Math.max(NORMAL_MIN_W, parsed.width) : 1120;
+      typeof parsed.width === 'number' ? Math.max(NORMAL_MIN_W, parsed.width) : 1320;
     const height =
-      typeof parsed.height === 'number' ? Math.max(NORMAL_MIN_H, parsed.height) : 760;
+      typeof parsed.height === 'number' ? Math.max(NORMAL_MIN_H, parsed.height) : 800;
     const candidate = {
       width,
       height,
@@ -155,8 +158,8 @@ function loadWindowState() {
     };
   } catch {
     return {
-      width: 1120,
-      height: 760,
+      width: 1320,
+      height: 800,
       x: undefined,
       y: undefined,
       alwaysOnTop: false,
@@ -222,6 +225,7 @@ function getDesktopStatePayload() {
     miniMode: isMiniMode,
     fullScreen: isFullScreen,
     shortcut: SHORTCUT_LABEL,
+    quickCaptureShortcut: QUICK_CAPTURE_LABEL,
     version: app.getVersion(),
     buildCommit: BUILD_COMMIT,
     isPortable,
@@ -332,13 +336,13 @@ function setMiniMode(enable) {
   } else {
     isMiniMode = false;
     mainWindow.setMinimumSize(NORMAL_MIN_W, NORMAL_MIN_H);
-    const restore = normalBounds ?? { width: 1120, height: 760 };
+    const restore = normalBounds ?? { width: 1320, height: 800 };
     if (isRectVisibleOnAnyDisplay(restore)) {
       mainWindow.setBounds(restore, true);
     } else {
       mainWindow.setSize(
-        Math.max(NORMAL_MIN_W, restore.width || 1120),
-        Math.max(NORMAL_MIN_H, restore.height || 760),
+        Math.max(NORMAL_MIN_W, restore.width || 1320),
+        Math.max(NORMAL_MIN_H, restore.height || 800),
         true
       );
       mainWindow.center();
@@ -372,12 +376,43 @@ function toggleWindowVisibility() {
   }
 }
 
+function openQuickCapture() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!quickCaptureReturnState) {
+    quickCaptureReturnState = {
+      wasHidden: !mainWindow.isVisible() || mainWindow.isMinimized(),
+      wasMini: isMiniMode,
+    };
+  }
+  if (isMiniMode) {
+    setMiniMode(false);
+  }
+  showAndFocusWindow();
+  mainWindow.webContents.send('desktop:open-quick-capture');
+}
+
+function finishQuickCapture() {
+  if (!mainWindow || mainWindow.isDestroyed() || !quickCaptureReturnState) return;
+  const { wasHidden, wasMini } = quickCaptureReturnState;
+  quickCaptureReturnState = null;
+  if (wasMini) {
+    setMiniMode(true);
+  }
+  if (wasHidden) {
+    mainWindow.hide();
+  }
+}
+
 function rebuildTrayMenu() {
   if (!tray) return;
   const menu = Menu.buildFromTemplate([
     {
       label: `打开 / 隐藏 PlanTodo (${SHORTCUT_LABEL})`,
       click: () => toggleWindowVisibility(),
+    },
+    {
+      label: `闪念速记 (${QUICK_CAPTURE_LABEL})`,
+      click: () => openQuickCapture(),
     },
     {
       label: '迷你专注悬浮条',
@@ -582,6 +617,26 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.on('desktop:notify', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+    const body = typeof payload.body === 'string' ? payload.body.trim() : '';
+    if (!title) return;
+    try {
+      if (Notification.isSupported()) {
+        const n = new Notification({ title, body });
+        n.on('click', () => showAndFocusWindow());
+        n.show();
+      }
+    } catch {
+      // Ignore notification errors
+    }
+  });
+
+  ipcMain.on('desktop:finish-quick-capture', () => {
+    finishQuickCapture();
+  });
+
   ipcMain.handle('desktop:choose-backup-dir', async () => {
     if (!mainWindow || mainWindow.isDestroyed()) return null;
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -614,6 +669,82 @@ function registerIpcHandlers() {
       return {
         ok: false,
         error: err instanceof Error ? err.message : '写入备份失败',
+      };
+    }
+  });
+
+  ipcMain.handle('desktop:read-auto-backup', async (_event, dirPath) => {
+    try {
+      if (typeof dirPath !== 'string' || !dirPath.trim()) {
+        return { ok: false, exists: false, error: '无效的同步目录' };
+      }
+      const latestPath = path.join(dirPath, 'plantodo-latest.json');
+      if (!fs.existsSync(latestPath)) {
+        return { ok: true, exists: false };
+      }
+      const stat = fs.statSync(latestPath);
+      const content = fs.readFileSync(latestPath, 'utf-8');
+      let exportedAt = null;
+      try {
+        const parsed = JSON.parse(content);
+        if (parsed && typeof parsed.exportedAt === 'string') {
+          exportedAt = parsed.exportedAt;
+        }
+      } catch {
+        // Leave exportedAt null; renderer validation handles corrupted payloads
+      }
+      return {
+        ok: true,
+        exists: true,
+        content,
+        mtimeMs: stat.mtimeMs,
+        exportedAt,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        exists: false,
+        error: err instanceof Error ? err.message : '读取同步目录失败',
+      };
+    }
+  });
+
+  ipcMain.handle('desktop:fetch-remote', async (_event, payload) => {
+    try {
+      const rawUrl = typeof payload?.url === 'string' ? payload.url.trim() : '';
+      const parsedUrl = new URL(rawUrl);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return { ok: false, status: 0, text: '', error: '仅支持 HTTP / HTTPS 协议地址' };
+      }
+      const method =
+        typeof payload?.method === 'string' &&
+        ['GET', 'PUT', 'HEAD', 'OPTIONS', 'PROPFIND'].includes(payload.method.toUpperCase())
+          ? payload.method.toUpperCase()
+          : 'GET';
+      const headers =
+        payload?.headers && typeof payload.headers === 'object' ? payload.headers : {};
+      const body = typeof payload?.body === 'string' ? payload.body : undefined;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const res = await net.fetch(parsedUrl.toString(), {
+          method,
+          headers,
+          body: method === 'PUT' ? body : undefined,
+          signal: controller.signal,
+        });
+        const text = method === 'HEAD' ? '' : await res.text();
+        return { ok: res.ok, status: res.status, text };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        text: '',
+        error: err instanceof Error ? err.message : '网络请求失败',
       };
     }
   });
@@ -651,6 +782,9 @@ app.whenReady().then(() => {
     try {
       globalShortcut.register(SHORTCUT_ACCELERATOR, () => {
         toggleWindowVisibility();
+      });
+      globalShortcut.register(QUICK_CAPTURE_ACCELERATOR, () => {
+        openQuickCapture();
       });
     } catch {
       // Shortcut registration failure is non-fatal

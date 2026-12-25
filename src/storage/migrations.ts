@@ -9,12 +9,15 @@ import {
   type Subtask,
   type Task,
   type TaskBucket,
+  type TaskKind,
   type TaskStatus,
   type TaskTier,
   type ThemeMode,
   type UnfinishedReason,
   type UserSettings,
+  type WebDavSyncConfig,
 } from '@/types/domain';
+import { sanitizeDaysOfWeek } from '@/utils/routines';
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -158,15 +161,19 @@ function normalizeTaskV2(rawTask: Record<string, unknown>, index: number): Task 
     actualSource = 'timer';
   }
 
+  const kind: TaskKind | undefined =
+    rawTask.kind === 'event' ? 'event' : undefined;
+
   return {
     id: typeof rawTask.id === 'string' && rawTask.id ? rawTask.id : `task_migrated_${index}`,
     title: typeof rawTask.title === 'string' ? rawTask.title : '未命名任务',
     bucket: plannedDate ? bucket : 'inbox',
     plannedDate,
-    tier: plannedDate ? tier : 'optional',
+    tier: plannedDate && kind !== 'event' ? tier : 'optional',
     estimatedMinutes,
     actualMinutes,
     status,
+    notes: typeof rawTask.notes === 'string' && rawTask.notes.trim() ? rawTask.notes : undefined,
     subtasks,
     postponedCount:
       typeof rawTask.postponedCount === 'number' && Number.isFinite(rawTask.postponedCount)
@@ -178,6 +185,7 @@ function normalizeTaskV2(rawTask: Record<string, unknown>, index: number): Task 
         : index,
     scheduledStart:
       plannedDate && isValidHHMM(rawTask.scheduledStart) ? rawTask.scheduledStart : null,
+    ...(kind ? { kind } : {}),
     actualSource,
     splitFromId:
       typeof rawTask.splitFromId === 'string' && rawTask.splitFromId
@@ -232,6 +240,35 @@ function normalizeSettingsV2(rawSettings: unknown): UserSettings {
       ? (s.theme as ThemeMode)
       : DEFAULT_SETTINGS.theme,
     autoBackupDir: typeof s.autoBackupDir === 'string' ? s.autoBackupDir : null,
+    ...(typeof s.lastSyncExportedAt === 'string' && s.lastSyncExportedAt
+      ? { lastSyncExportedAt: s.lastSyncExportedAt }
+      : {}),
+    ...(typeof s.icsFeedUrl === 'string' && s.icsFeedUrl.trim()
+      ? { icsFeedUrl: s.icsFeedUrl.trim() }
+      : {}),
+    ...(s.webdavSync && typeof s.webdavSync === 'object' && !Array.isArray(s.webdavSync)
+      ? {
+          webdavSync: {
+            enabled: Boolean((s.webdavSync as Record<string, unknown>).enabled),
+            url:
+              typeof (s.webdavSync as Record<string, unknown>).url === 'string'
+                ? ((s.webdavSync as Record<string, unknown>).url as string).trim()
+                : '',
+            username:
+              typeof (s.webdavSync as Record<string, unknown>).username === 'string'
+                ? ((s.webdavSync as Record<string, unknown>).username as string)
+                : '',
+            password:
+              typeof (s.webdavSync as Record<string, unknown>).password === 'string'
+                ? ((s.webdavSync as Record<string, unknown>).password as string)
+                : '',
+            lastSyncedAt:
+              typeof (s.webdavSync as Record<string, unknown>).lastSyncedAt === 'string'
+                ? ((s.webdavSync as Record<string, unknown>).lastSyncedAt as string)
+                : null,
+          } satisfies WebDavSyncConfig,
+        }
+      : {}),
     askActualOnComplete:
       typeof s.askActualOnComplete === 'boolean'
         ? s.askActualOnComplete
@@ -321,23 +358,31 @@ function normalizeRoutines(rawRoutines: unknown): RoutineTemplate[] {
   const nowIso = new Date().toISOString();
   return rawRoutines
     .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
-    .map((r, idx) => ({
-      id: typeof r.id === 'string' && r.id ? r.id : `rtn_${idx}`,
-      title: typeof r.title === 'string' ? r.title.trim() : '',
-      estimatedMinutes:
-        typeof r.estimatedMinutes === 'number' && Number.isFinite(r.estimatedMinutes)
-          ? Math.max(5, Math.min(480, Math.round(r.estimatedMinutes)))
-          : 30,
-      defaultTier: VALID_TIERS.has(r.defaultTier as TaskTier)
-        ? (r.defaultTier as TaskTier)
-        : 'optional',
-      createdAt: typeof r.createdAt === 'string' && r.createdAt ? r.createdAt : nowIso,
-    }))
+    .map((r, idx) => {
+      const daysOfWeek = sanitizeDaysOfWeek(r.daysOfWeek);
+      const defaultScheduledStart = isValidHHMM(r.defaultScheduledStart)
+        ? r.defaultScheduledStart
+        : undefined;
+      return {
+        id: typeof r.id === 'string' && r.id ? r.id : `rtn_${idx}`,
+        title: typeof r.title === 'string' ? r.title.trim() : '',
+        estimatedMinutes:
+          typeof r.estimatedMinutes === 'number' && Number.isFinite(r.estimatedMinutes)
+            ? Math.max(5, Math.min(480, Math.round(r.estimatedMinutes)))
+            : 30,
+        defaultTier: VALID_TIERS.has(r.defaultTier as TaskTier)
+          ? (r.defaultTier as TaskTier)
+          : 'optional',
+        ...(daysOfWeek ? { daysOfWeek } : {}),
+        ...(defaultScheduledStart ? { defaultScheduledStart } : {}),
+        createdAt: typeof r.createdAt === 'string' && r.createdAt ? r.createdAt : nowIso,
+      };
+    })
     .filter((r) => r.title.length > 0);
 }
 
 /**
- * Migrates raw v1 or v2 PlanData (or BackupSnapshot envelope) to the current schema (v2).
+ * Migrates raw v1, v2, or v3 PlanData (or BackupSnapshot envelope) to the current schema (v3).
  * Throws an Error if structural validation fails.
  */
 export function migrate(raw: unknown, fromVersion?: number): PlanData {

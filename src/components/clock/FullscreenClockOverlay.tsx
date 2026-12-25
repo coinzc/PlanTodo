@@ -54,6 +54,30 @@ export function FullscreenClockOverlay({
   const [showHint, setShowHint] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
+
+  const revealToolbarTemporarily = useCallback(() => {
+    setToolbarVisible(true);
+    if (idleTimerRef.current) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      setOpenMenu((currentMenu) => {
+        if (!currentMenu) {
+          setToolbarVisible(false);
+        }
+        return currentMenu;
+      });
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (idleTimerRef.current) {
+        window.clearTimeout(idleTimerRef.current);
+      }
+    };
+  }, []);
 
   const updatePrefs = useCallback((patch: Partial<ClockPreferences>) => {
     setPrefs((prev) => {
@@ -283,16 +307,21 @@ export function FullscreenClockOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="全屏时钟"
+      onMouseMove={revealToolbarTemporarily}
     >
       {/* Top Bar: Return button + Auto-fading Hint (draggable in windowed Electron) */}
       <div className="drag-region relative flex h-14 items-center justify-between px-6">
         <button
           type="button"
           onClick={() => void handleCloseAll()}
-          className={`no-drag inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-opacity cursor-pointer ${
-            toolbarVisible ? 'opacity-85 hover:opacity-100' : 'opacity-0 hover:opacity-75'
+          className={`no-drag inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-opacity cursor-pointer ${
+            toolbarVisible ? 'opacity-95 hover:opacity-100' : 'opacity-0 hover:opacity-90'
           }`}
-          style={{ color: theme.muted }}
+          style={{
+            backgroundColor: theme.cardBg,
+            color: theme.fg,
+            border: `1px solid ${theme.border}`,
+          }}
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>返回账本</span>
@@ -308,7 +337,7 @@ export function FullscreenClockOverlay({
               border: `1px solid ${theme.border}`,
             }}
           >
-            单击时间区域显隐工具栏 · 双击或 F11 全屏 · ←/→ 切模式
+            移动鼠标或单击唤出工具栏 · 双击或 F11 全屏 · ←/→ 切模式
           </div>
         )}
 

@@ -81,13 +81,54 @@ describe('schema v1 -> v2 migrations & local snapshot recovery', () => {
     expect(parsedFromV1.tasks).toHaveLength(2);
     expect(parsedFromV1.settings.askActualOnComplete).toBe(DEFAULT_SETTINGS.askActualOnComplete);
 
-    const v2Json = serializeBackup(parsedFromV1);
-    expect(detectSchemaVersion(JSON.parse(v2Json))).toBe(2);
-    const parsedFromV2 = parseBackup(v2Json);
-    expect(parsedFromV2).toEqual(parsedFromV1);
+    const v3Json = serializeBackup(parsedFromV1);
+    expect(detectSchemaVersion(JSON.parse(v3Json))).toBe(CURRENT_SCHEMA_VERSION);
+    const parsedFromV3 = parseBackup(v3Json);
+    expect(parsedFromV3).toEqual(parsedFromV1);
 
     expect(() => parseBackup('{not valid json')).toThrow(/JSON 格式无效/);
     expect(() => parseBackup(JSON.stringify({ tasks: 'corrupted' }))).toThrow(/数据校验失败/);
+  });
+
+  it('migrates v2 routines to v3 and sanitizes daysOfWeek and defaultScheduledStart', () => {
+    const v2WithRoutines = {
+      schemaVersion: 2,
+      exportedAt: '2026-12-24T00:00:00.000Z',
+      data: {
+        ...sampleV1Payload,
+        routines: [
+          {
+            id: 'r_workday',
+            title: '晨间站会',
+            estimatedMinutes: 30,
+            defaultTier: 'optional',
+            daysOfWeek: [5, 1, 2, 3, 4, 99, -2],
+            defaultScheduledStart: '09:30',
+            createdAt: '2026-12-20T00:00:00.000Z',
+          },
+          {
+            id: 'r_invalid_slot',
+            title: '夜间阅读',
+            estimatedMinutes: 30,
+            defaultTier: 'optional',
+            daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+            defaultScheduledStart: '25:99',
+            createdAt: '2026-12-20T00:00:00.000Z',
+          },
+        ],
+      },
+    };
+
+    const migrated = migrate(v2WithRoutines, 2);
+    expect(migrated.routines).toHaveLength(2);
+    expect(migrated.routines[0].daysOfWeek).toEqual([1, 2, 3, 4, 5]);
+    expect(migrated.routines[0].defaultScheduledStart).toBe('09:30');
+    // All 7 days normalizes to undefined ("every day"), invalid HH:mm is stripped
+    expect(migrated.routines[1].daysOfWeek).toBeUndefined();
+    expect(migrated.routines[1].defaultScheduledStart).toBeUndefined();
+
+    // Idempotent on re-migration
+    expect(migrate(migrated, CURRENT_SCHEMA_VERSION)).toEqual(migrated);
   });
 
   it('creates migration snapshot on v1 upgrade, caps ring buffer at 5, and recovers from corruption', async () => {

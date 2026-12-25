@@ -116,4 +116,36 @@ describe('projectDay lightweight timeline projection', () => {
     expect(snapMinutesToGrid(14 * 60 + 7)).toBe(14 * 60);
     expect(snapMinutesToGrid(14 * 60 + 8)).toBe(14 * 60 + 15);
   });
+
+  it('renders calendar events as event blocks, routes focus tasks around them, and excludes events from remaining focus work', () => {
+    const tasks: Task[] = [
+      makeTask({
+        id: 'evt-meeting',
+        title: '产品全员周会',
+        kind: 'event',
+        scheduledStart: '10:00', // 600..690
+        estimatedMinutes: 90,
+      }),
+      makeTask({
+        id: 'focus-1',
+        title: '深度编码',
+        tier: 'core',
+        estimatedMinutes: 60,
+      }),
+    ];
+
+    // Now is 09:30 (570). Gap before 10:00 meeting is only 30m, so 60m focus-1 must route around meeting to 11:30..12:30 (690..750)
+    const res = projectDay(tasks, 9 * 60 + 30, dayStart, dayEnd, 1);
+    const byId = Object.fromEntries(res.blocks.map((b) => [b.taskId, b]));
+    expect(byId['evt-meeting'].kind).toBe('event');
+    expect(byId['focus-1'].start).toBe(690);
+    expect(byId['focus-1'].end).toBe(750);
+    expect(res.eventMinutes).toBe(90);
+    expect(res.remainingMinutes).toBe(60);
+
+    // If only calendar event remains (focus task done), projectedFinish is null
+    const onlyEvent = projectDay([tasks[0]], 9 * 60 + 30, dayStart, dayEnd, 1);
+    expect(onlyEvent.projectedFinish).toBeNull();
+    expect(onlyEvent.eventMinutes).toBe(90);
+  });
 });

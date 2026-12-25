@@ -13,7 +13,7 @@ export function PageLayout({
 }: PageLayoutProps) {
   if (width === 'wide') {
     return (
-      <div className="mx-auto w-full max-w-[1080px] px-5 py-8 md:px-10 md:py-12">
+      <div className="mx-auto w-full max-w-[1140px] px-5 py-8 md:px-10 md:py-10">
         {children}
       </div>
     );
@@ -21,11 +21,11 @@ export function PageLayout({
 
   if (rail) {
     return (
-      <div className="mx-auto w-full max-w-[720px] xl:max-w-[1080px] px-5 py-8 md:px-10 md:py-12 xl:grid xl:grid-cols-[minmax(0,680px)_320px] xl:gap-10 xl:items-start">
+      <div className="mx-auto w-full max-w-[720px] lg:max-w-[1080px] px-5 py-8 md:px-8 lg:px-8 xl:px-10 md:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_292px] xl:grid-cols-[minmax(0,680px)_320px] lg:gap-7 xl:gap-10 lg:items-start">
         <div className="min-w-0">{children}</div>
         <aside
           aria-label="情境侧栏"
-          className="hidden xl:block sticky top-10 self-start space-y-4"
+          className="hidden lg:block sticky top-10 self-start space-y-4"
         >
           {rail}
         </aside>

@@ -4,6 +4,9 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/plus-jakarta-sans';
 import '@/index.css';
 import { App } from '@/App';
+import { registerPwa } from '@/utils/registerPwa';
+
+registerPwa();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

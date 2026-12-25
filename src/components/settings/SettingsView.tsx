@@ -1,9 +1,38 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, History, Minus, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  Download,
+  History,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Smartphone,
+  Upload,
+} from 'lucide-react';
 import type { DesktopBridgeState, DesktopUpdateStatus } from '@/types/desktop';
-import { SNAPSHOT_REASON_LABELS, type ThemeMode } from '@/types/domain';
+import {
+  SNAPSHOT_REASON_LABELS,
+  type ThemeMode,
+  type WebDavSyncConfig,
+} from '@/types/domain';
 import { usePlanStore } from '@/store/usePlanStore';
-import { formatHM, getLocalDateKey } from '@/utils/date';
+import {
+  fetchIcsFeedText,
+  inspectBackupEnvelope,
+  pullBackupFromWebDav,
+  pushBackupToWebDav,
+  testWebDavConnection,
+} from '@/storage/syncAdapter';
+import { addDays, formatHM, getLocalDateKey } from '@/utils/date';
+import { parseIcsEvents } from '@/utils/icsParser';
+import {
+  promptPwaInstall,
+  subscribePwaInstallable,
+} from '@/utils/registerPwa';
 import { PageLayout } from '@/components/layout/PageLayout';
 import { PageHeader } from '@/components/shared/PageHeader';
 
@@ -41,10 +70,14 @@ function ToggleSwitch({
 }
 
 export function SettingsView() {
+  const tasks = usePlanStore((s) => s.tasks);
+  const reviews = usePlanStore((s) => s.reviews);
+  const isDemoMode = usePlanStore((s) => s.isDemoMode);
   const settings = usePlanStore((s) => s.settings);
   const updateSettings = usePlanStore((s) => s.updateSettings);
   const exportJson = usePlanStore((s) => s.exportJson);
   const importJson = usePlanStore((s) => s.importJson);
+  const importCalendarEvents = usePlanStore((s) => s.importCalendarEvents);
   const loadDemoData = usePlanStore((s) => s.loadDemoData);
   const clearAllData = usePlanStore((s) => s.clearAllData);
   const snapshots = usePlanStore((s) => s.snapshots);
@@ -54,9 +87,33 @@ export function SettingsView() {
   const pushToast = usePlanStore((s) => s.pushToast);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const icsInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmLoadDemo, setConfirmLoadDemo] = useState(false);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [desktopState, setDesktopState] = useState<DesktopBridgeState | null>(null);
   const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus | null>(null);
+  const [syncHubOpen, setSyncHubOpen] = useState(false);
+  const [icsUrlDraft, setIcsUrlDraft] = useState(settings.icsFeedUrl ?? '');
+  const [icsBusy, setIcsBusy] = useState(false);
+  const [webdavUrl, setWebdavUrl] = useState(settings.webdavSync?.url ?? '');
+  const [webdavUser, setWebdavUser] = useState(settings.webdavSync?.username ?? '');
+  const [webdavPass, setWebdavPass] = useState(settings.webdavSync?.password ?? '');
+  const [webdavBusy, setWebdavBusy] = useState(false);
+  const [pwaInstallable, setPwaInstallable] = useState(false);
+
+  useEffect(() => {
+    return subscribePwaInstallable(setPwaInstallable);
+  }, []);
+
+  const hasUserData = !isDemoMode && (tasks.length > 0 || reviews.length > 0);
+  const isTimeInDayRange = (hhmm: string) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return true;
+    const mins = h * 60 + m;
+    return mins >= settings.dayStartHour * 60 && mins <= settings.dayEndHour * 60;
+  };
+  const hasOutOfRangeCheckin = settings.checkinTimes.some((t) => !isTimeInDayRange(t));
 
   useEffect(() => {
     void refreshSnapshots();
@@ -137,13 +194,22 @@ export function SettingsView() {
     const dir = await window.planDesktop?.chooseBackupDir();
     if (!dir) return;
     updateSettings({ autoBackupDir: dir });
+    const json = exportJson();
     const res = await window.planDesktop?.writeAutoBackup(
       dir,
-      exportJson(),
+      json,
       getLocalDateKey()
     );
     if (res?.ok) {
-      pushToast('已设置自动备份目录并写入最新备份', 'success');
+      try {
+        const parsed = JSON.parse(json) as { exportedAt?: string };
+        if (parsed.exportedAt) {
+          updateSettings({ lastSyncExportedAt: parsed.exportedAt });
+        }
+      } catch {
+        // ignore
+      }
+      pushToast('已设置双向同步目录并写入最新备份', 'success');
     } else {
       pushToast(`目录已保存，但测试写入失败：${res?.error ?? ''}`, 'warn');
     }
@@ -151,26 +217,181 @@ export function SettingsView() {
 
   const handleRunAutoBackupNow = async () => {
     if (!settings.autoBackupDir) return;
+    const json = exportJson();
     const res = await window.planDesktop?.writeAutoBackup(
       settings.autoBackupDir,
-      exportJson(),
+      json,
       getLocalDateKey()
     );
     if (res?.ok) {
+      try {
+        const parsed = JSON.parse(json) as { exportedAt?: string };
+        if (parsed.exportedAt) {
+          updateSettings({ lastSyncExportedAt: parsed.exportedAt });
+        }
+      } catch {
+        // ignore
+      }
       pushToast('已写入最新备份至同步目录', 'success');
     } else {
       pushToast(`备份失败：${res?.error ?? '请检查目录权限'}`, 'warn');
     }
   };
 
+  const handleCheckAutoBackupPull = async () => {
+    if (!settings.autoBackupDir || !window.planDesktop?.readAutoBackup) return;
+    const res = await window.planDesktop.readAutoBackup(settings.autoBackupDir);
+    if (!res.ok) {
+      pushToast(res.error ?? '读取同步目录失败', 'warn');
+      return;
+    }
+    if (!res.exists || !res.content) {
+      pushToast('目录中暂无 plantodo-latest.json，可先点击「立即写入」', 'info');
+      return;
+    }
+    try {
+      const inspected = inspectBackupEnvelope(res.content);
+      importJson(res.content);
+      if (inspected.exportedAt) {
+        updateSettings({ lastSyncExportedAt: inspected.exportedAt });
+      }
+      pushToast(
+        `已保存本地快照并从同步目录导入（${inspected.taskCount} 项任务）`,
+        'success'
+      );
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '目录备份校验失败', 'warn');
+    }
+  };
+
+  const importIcsTextForNext7Days = (icsText: string) => {
+    const today = getLocalDateKey();
+    const endKey = addDays(today, 7);
+    const parsed = parseIcsEvents(icsText, today, endKey);
+    if (parsed.length === 0) {
+      pushToast('近 7 天内未在日历中发现带具体时段的日程事件', 'info');
+      return;
+    }
+    const { addedCount, skippedCount } = importCalendarEvents(parsed);
+    if (addedCount > 0) {
+      pushToast(
+        `已导入近 7 天共 ${addedCount} 项固定日程/会议${skippedCount > 0 ? `（跳过 ${skippedCount} 项重复）` : ''}`,
+        'success'
+      );
+    } else {
+      pushToast(`这 ${skippedCount} 项日历事件已全部在日程中`, 'info');
+    }
+  };
+
+  const handleImportIcsFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importIcsTextForNext7Days(text);
+    } catch {
+      pushToast('无法读取该 .ics 文件', 'warn');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSyncIcsFeedUrl = async () => {
+    const trimmed = icsUrlDraft.trim();
+    if (!trimmed) {
+      pushToast('请先输入 .ics 日历订阅链接', 'warn');
+      return;
+    }
+    setIcsBusy(true);
+    updateSettings({ icsFeedUrl: trimmed });
+    const res = await fetchIcsFeedText(trimmed);
+    setIcsBusy(false);
+    if (!res.ok || !res.text) {
+      pushToast(res.error ?? '拉取日历订阅失败', 'warn');
+      return;
+    }
+    importIcsTextForNext7Days(res.text);
+  };
+
+  const buildCurrentWebDavConfig = (): WebDavSyncConfig => ({
+    enabled: Boolean(webdavUrl.trim()),
+    url: webdavUrl.trim(),
+    username: webdavUser.trim(),
+    password: webdavPass,
+    lastSyncedAt: settings.webdavSync?.lastSyncedAt ?? null,
+  });
+
+  const saveWebDavDraft = () => {
+    const cfg = buildCurrentWebDavConfig();
+    updateSettings({ webdavSync: cfg.url ? cfg : null });
+    return cfg;
+  };
+
+  const handleTestWebDav = async () => {
+    const cfg = saveWebDavDraft();
+    setWebdavBusy(true);
+    const res = await testWebDavConnection(cfg);
+    setWebdavBusy(false);
+    pushToast(res.message, res.ok ? 'success' : 'warn');
+  };
+
+  const handlePushWebDav = async () => {
+    const cfg = saveWebDavDraft();
+    setWebdavBusy(true);
+    const json = exportJson();
+    const res = await pushBackupToWebDav(cfg, json);
+    setWebdavBusy(false);
+    if (res.ok) {
+      const nowIso = new Date().toISOString();
+      updateSettings({
+        webdavSync: { ...cfg, lastSyncedAt: nowIso },
+        ...(res.exportedAt ? { lastSyncExportedAt: res.exportedAt } : {}),
+      });
+    }
+    pushToast(res.message, res.ok ? 'success' : 'warn');
+  };
+
+  const handlePullWebDav = async () => {
+    const cfg = saveWebDavDraft();
+    setWebdavBusy(true);
+    const res = await pullBackupFromWebDav(cfg);
+    setWebdavBusy(false);
+    if (!res.ok || !res.rawJson) {
+      pushToast(res.message, 'warn');
+      return;
+    }
+    try {
+      importJson(res.rawJson);
+      updateSettings({
+        webdavSync: { ...cfg, lastSyncedAt: new Date().toISOString() },
+        ...(res.exportedAt ? { lastSyncExportedAt: res.exportedAt } : {}),
+      });
+      pushToast(`已保存本地快照并同步：${res.message}`, 'success');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '导入云端备份失败', 'warn');
+    }
+  };
+
   const shortcutItems = [
     { key: '1 – 5', desc: '切换左侧 5 个视图' },
+    { key: 'Ctrl + K', desc: '全局搜索历史任务、备注、复盘日志与快捷指令' },
+    { key: 'Q', desc: '随时唤起闪念速记窗（支持 45m @14:00 !core 语法）' },
     { key: 'C', desc: '打开全屏时钟（支持数字 / 翻页 / 专注 / 秒表）' },
-    { key: 'Space', desc: '在今日页开始 / 暂停此刻专注' },
+    { key: 'Space', desc: '在今日页开始 / 暂停此刻专注或休息' },
     { key: '/ 或 N', desc: '快速聚焦当前页添加框' },
     { key: 'Ctrl + Z', desc: '撤销上一步删除或完成' },
     ...(desktopState
-      ? [{ key: desktopState.shortcut, desc: '全局一键唤起 / 隐藏客户端' }]
+      ? [
+          { key: desktopState.shortcut, desc: '全局一键唤起 / 隐藏客户端' },
+          ...(desktopState.quickCaptureShortcut
+            ? [
+                {
+                  key: desktopState.quickCaptureShortcut,
+                  desc: '跨应用全局闪念速记（回车存入自动回到原窗口）',
+                },
+              ]
+            : []),
+        ]
       : []),
   ];
 
@@ -365,6 +586,13 @@ export function SettingsView() {
                   className="field num w-auto"
                 />
               </div>
+              {hasOutOfRangeCheckin && (
+                <p className="w-full text-caption text-amber">
+                  提示：部分核对节点超出当前白昼活跃时段（
+                  {String(settings.dayStartHour).padStart(2, '0')}:00–
+                  {String(settings.dayEndHour).padStart(2, '0')}:00），将不会在节拍尺上显示刻度。
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 py-4">
@@ -449,15 +677,15 @@ export function SettingsView() {
               <div className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-medium text-ink">
-                    收尾自动静默备份
+                    同步目录双向守护
                   </p>
                   <p className="text-caption text-ink-3 mt-0.5 truncate">
                     {settings.autoBackupDir
                       ? `目录：${settings.autoBackupDir}`
-                      : '可选 OneDrive / 坚果云目录，每次晚间收尾后自动写入 JSON'}
+                      : '可选 OneDrive / 坚果云目录，收尾自动写出、启动自动感知另一台电脑的新备份'}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => void handleChooseAutoBackupDir()}
@@ -472,13 +700,20 @@ export function SettingsView() {
                         onClick={() => void handleRunAutoBackupNow()}
                         className="btn btn-ghost"
                       >
-                        立即备份
+                        立即写入
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCheckAutoBackupPull()}
+                        className="btn btn-ghost text-accent"
+                      >
+                        检查并拉取
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           updateSettings({ autoBackupDir: null });
-                          pushToast('已关闭自动目录备份', 'info');
+                          pushToast('已关闭自动目录同步', 'info');
                         }}
                         className="btn btn-danger"
                       >
@@ -510,6 +745,202 @@ export function SettingsView() {
           </section>
         )}
 
+        {/* Card 3.5: BYOS Sync (WebDAV), Calendar ICS Feed & PWA Install */}
+        <section aria-label="跨端同步与日历连接">
+          <h2 className="text-caption font-medium text-ink-3 mb-2.5 px-1">
+            跨端同步与日历连接
+          </h2>
+          <div className="card divide-y divide-rule/60 px-5">
+            <div className="py-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-body font-medium text-ink inline-flex items-center gap-1.5">
+                    <Cloud className="h-3.5 w-3.5 text-accent" />
+                    WebDAV 无账号同步 &amp; 只读日历（.ics）
+                  </p>
+                  <p className="text-caption text-ink-3 mt-0.5">
+                    零账号、纯本地优先：接入坚果云/Nextcloud WebDAV 或导入会议日历自动扣减净专注预算
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="toggle-sync-hub-btn"
+                  onClick={() => setSyncHubOpen((prev) => !prev)}
+                  className="btn border border-rule bg-surface text-ink-2 hover:bg-sunken hover:text-ink shrink-0"
+                >
+                  {syncHubOpen ? (
+                    <>
+                      <ChevronUp className="h-3.5 w-3.5" />
+                      收起配置
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="h-3.5 w-3.5" />
+                      展开配置
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {syncHubOpen && (
+                <div
+                  data-testid="sync-hub-panel"
+                  className="mt-4 pt-4 border-t border-rule/60 space-y-5"
+                >
+                  {/* Read-only Calendar ICS Import / Subscription */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-ink">
+                        <Calendar className="h-3.5 w-3.5 text-accent" />
+                        只读日历导入 / 订阅（.ics）
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="ics-import-btn"
+                        onClick={() => icsInputRef.current?.click()}
+                        className="btn border border-rule bg-surface h-7 px-2.5 text-caption text-accent hover:bg-accent-tint"
+                      >
+                        <Upload className="h-3 w-3" />
+                        导入 .ics 文件
+                      </button>
+                      <input
+                        ref={icsInputRef}
+                        type="file"
+                        data-testid="ics-file-input"
+                        accept=".ics,text/calendar"
+                        onChange={handleImportIcsFile}
+                        className="hidden"
+                      />
+                    </div>
+                    <p className="text-caption text-ink-3">
+                      导入近 7 天的固定会议/日程作为时间轴斜纹占位块，不占用专注产出，并支持一键扣减净专注预算。
+                    </p>
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <input
+                        type="url"
+                        value={icsUrlDraft}
+                        onChange={(e) => setIcsUrlDraft(e.target.value)}
+                        placeholder="粘贴只读 .ics 订阅链接（https:// 或 webcal://）..."
+                        className="field flex-1 text-body-sm"
+                      />
+                      <button
+                        type="button"
+                        disabled={icsBusy || !icsUrlDraft.trim()}
+                        onClick={() => void handleSyncIcsFeedUrl()}
+                        className="btn btn-primary shrink-0"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${icsBusy ? 'animate-spin' : ''}`}
+                        />
+                        {icsBusy ? '拉取中...' : '拉取近 7 天'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* WebDAV BYOS Sync */}
+                  <div className="pt-4 border-t border-rule/60 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-ink">
+                        <Cloud className="h-3.5 w-3.5 text-accent" />
+                        WebDAV 自托管同步（坚果云 / Nextcloud / Alist）
+                      </span>
+                      {settings.webdavSync?.lastSyncedAt && (
+                        <span className="num text-[11px] text-ink-3">
+                          上次同步：
+                          {new Date(settings.webdavSync.lastSyncedAt).toLocaleString(
+                            'zh-CN',
+                            {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            }
+                          )}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="url"
+                        value={webdavUrl}
+                        onChange={(e) => setWebdavUrl(e.target.value)}
+                        placeholder="WebDAV 目录 URL（如 https://dav.jianguoyun.com/dav/PlanTodo/）"
+                        className="field sm:col-span-2 text-body-sm"
+                      />
+                      <input
+                        type="text"
+                        value={webdavUser}
+                        onChange={(e) => setWebdavUser(e.target.value)}
+                        placeholder="用户名 / 邮箱"
+                        className="field text-body-sm"
+                      />
+                      <input
+                        type="password"
+                        value={webdavPass}
+                        onChange={(e) => setWebdavPass(e.target.value)}
+                        placeholder="应用专用密码（仅存于本机）"
+                        className="field text-body-sm"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={webdavBusy || !webdavUrl.trim()}
+                        onClick={() => void handleTestWebDav()}
+                        className="btn border border-rule bg-surface text-ink-2 hover:bg-sunken hover:text-ink"
+                      >
+                        测试连接
+                      </button>
+                      <button
+                        type="button"
+                        disabled={webdavBusy || !webdavUrl.trim()}
+                        onClick={() => void handlePushWebDav()}
+                        className="btn btn-primary"
+                      >
+                        推送至云端
+                      </button>
+                      <button
+                        type="button"
+                        disabled={webdavBusy || !webdavUrl.trim()}
+                        onClick={() => void handlePullWebDav()}
+                        className="btn border border-rule bg-surface text-accent hover:bg-accent-tint"
+                      >
+                        拉取云端备份
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {pwaInstallable && !desktopState && (
+              <div className="flex items-center justify-between gap-4 py-4">
+                <div>
+                  <p className="text-body font-medium text-ink inline-flex items-center gap-1.5">
+                    <Smartphone className="h-3.5 w-3.5 text-accent" />
+                    安装为离线 PWA 应用
+                  </p>
+                  <p className="text-caption text-ink-3 mt-0.5">
+                    添加到手机/电脑主屏幕，支持断网打开与长按图标 3 秒闪念速记
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const outcome = await promptPwaInstall();
+                    if (outcome === 'accepted') {
+                      pushToast('已发起 PWA 应用安装', 'success');
+                    }
+                  }}
+                  className="btn btn-primary shrink-0"
+                >
+                  立即安装
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
         {/* Card 4: Local Data */}
         <section aria-label="本地数据">
           <h2 className="text-caption font-medium text-ink-3 mb-2.5 px-1">
@@ -523,7 +954,7 @@ export function SettingsView() {
                   数据仅保存在本机 IndexedDB
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleExport}
@@ -534,7 +965,7 @@ export function SettingsView() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="btn btn-ghost"
+                  className="btn border border-rule bg-surface text-ink-2 hover:bg-sunken hover:text-ink"
                 >
                   恢复备份
                 </button>
@@ -545,16 +976,44 @@ export function SettingsView() {
                   onChange={handleImportFile}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    loadDemoData();
-                    pushToast('已载入示例计划与复盘数据', 'success');
-                  }}
-                  className="btn btn-ghost"
-                >
-                  载入示例
-                </button>
+                {confirmLoadDemo ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-[var(--radius-ctl)] bg-amber-tint px-2 py-1">
+                    <span className="text-caption text-amber">覆盖当前数据？</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        loadDemoData();
+                        setConfirmLoadDemo(false);
+                        pushToast('已自动保存原数据快照并载入示例计划', 'success');
+                      }}
+                      className="btn h-6 px-2 text-caption bg-amber-bar text-white hover:opacity-90"
+                    >
+                      确认覆盖
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmLoadDemo(false)}
+                      className="btn btn-ghost h-6 px-2 text-caption"
+                    >
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hasUserData) {
+                        setConfirmLoadDemo(true);
+                      } else {
+                        loadDemoData();
+                        pushToast('已载入示例计划与近 10 天复盘记录', 'success');
+                      }
+                    }}
+                    className="btn border border-rule bg-surface text-ink-2 hover:bg-sunken hover:text-ink"
+                  >
+                    载入示例
+                  </button>
+                )}
               </div>
             </div>
 
@@ -608,19 +1067,39 @@ export function SettingsView() {
                           {snap.schemaVersion}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ok = await restoreFromSnapshot(snap.id);
-                          if (ok) {
-                            pushToast('已回滚至所选快照', 'success');
-                          }
-                        }}
-                        className="btn btn-ghost h-7 px-2.5 text-caption text-accent shrink-0"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        回滚
-                      </button>
+                      {confirmRestoreId === snap.id ? (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await restoreFromSnapshot(snap.id);
+                              setConfirmRestoreId(null);
+                              if (ok) {
+                                pushToast('已回滚至所选快照', 'success');
+                              }
+                            }}
+                            className="btn btn-primary h-7 px-2.5 text-caption"
+                          >
+                            确认回滚
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRestoreId(null)}
+                            className="btn btn-ghost h-7 px-2 text-caption"
+                          >
+                            取消
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRestoreId(snap.id)}
+                          className="btn border border-rule bg-surface h-7 px-2.5 text-caption text-accent hover:bg-accent-tint shrink-0"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          回滚
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

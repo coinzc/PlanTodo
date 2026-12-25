@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   /* 宣纸 · 松烟 · 琥珀（浅色） */
   --c-canvas: #FAF8F4;      /* 暖宣纸页面底色 */
   --c-surface: #FFFFFF;     /* 卡片 / 弹窗 / 专注卡浮起面 */
@@ -29,16 +30,17 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* 松烟墨绿（深色） */
-  --c-canvas: #111513;
-  --c-surface: #181D1A;
-  --c-sunken: #151A17;
-  --c-nav-active: #222A26;
+  --c-canvas: #101412;
+  --c-surface: #1B221E;
+  --c-sunken: #161C19;
+  --c-nav-active: #252E29;
   --c-ink: #E9EDEA;
-  --c-ink-2: #BCC6C1;
-  --c-ink-3: #8F9C95;
-  --c-rule: #242B27;
-  --c-rule-strong: #3E4A44;
+  --c-ink-2: #C0CAC5;
+  --c-ink-3: #92A099;
+  --c-rule: #2A332E;
+  --c-rule-strong: #435049;
   --c-accent: #86C2AC;
   --c-accent-hover: #9BCDBB;
   --c-accent-tint: rgba(134, 194, 172, 0.12);
@@ -123,6 +125,33 @@
   ::selection {
     background: var(--c-accent-tint);
   }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--c-rule-strong) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--c-rule-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--c-ink-3);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
 }
 
 @layer components {
@@ -171,6 +200,10 @@
   .field {
     @apply h-9 w-full bg-sunken px-3 text-body text-ink placeholder:text-ink-3 outline-none border border-transparent focus:border-accent/50 focus:bg-surface transition-colors;
     border-radius: var(--radius-ctl);
+  }
+
+  select.field {
+    @apply pr-7 cursor-pointer;
   }
 
   .hatch {

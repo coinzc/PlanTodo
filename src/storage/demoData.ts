@@ -275,6 +275,8 @@ export function buildDemoPlanData(now: Date = new Date()): PlanData {
       title: '晨间收发邮件与同步当日日程',
       estimatedMinutes: 30,
       defaultTier: 'optional',
+      daysOfWeek: [1, 2, 3, 4, 5],
+      defaultScheduledStart: '09:30',
       createdAt: nowIso,
     },
     {
@@ -289,6 +291,8 @@ export function buildDemoPlanData(now: Date = new Date()): PlanData {
       title: '体能训练 / 慢跑与拉伸',
       estimatedMinutes: 60,
       defaultTier: 'optional',
+      daysOfWeek: [0, 1, 3, 5, 6],
+      defaultScheduledStart: '18:30',
       createdAt: nowIso,
     },
   ];

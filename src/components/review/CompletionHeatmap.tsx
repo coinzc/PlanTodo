@@ -45,19 +45,27 @@ export function CompletionHeatmap({
     [cells]
   );
 
-  // Month labels placed above the first Monday of each month
+  // Month labels placed above the first Monday of each month; drop partial leading stub if next month starts within 3 weeks
   const monthLabels = useMemo(() => {
-    const labels: Array<{ weekIndex: number; text: string }> = [];
+    const raw: Array<{ weekIndex: number; text: string }> = [];
     let lastMonth = '';
     for (const c of cells) {
       if (c.weekdayIndex !== 0) continue;
       const month = c.date.slice(0, 7);
       if (month !== lastMonth) {
         const mNum = Number(c.date.slice(5, 7));
-        if (labels.length === 0 || c.weekIndex - labels[labels.length - 1].weekIndex >= 3) {
-          labels.push({ weekIndex: c.weekIndex, text: `${mNum}月` });
-        }
+        raw.push({ weekIndex: c.weekIndex, text: `${mNum}月` });
         lastMonth = month;
+      }
+    }
+    // If week 0 is a tiny leading stub (< 3 cols before next month), drop it so January / next full month is never swallowed
+    if (raw.length >= 2 && raw[1].weekIndex - raw[0].weekIndex < 3) {
+      raw.shift();
+    }
+    const labels: Array<{ weekIndex: number; text: string }> = [];
+    for (const item of raw) {
+      if (labels.length === 0 || item.weekIndex - labels[labels.length - 1].weekIndex >= 3) {
+        labels.push(item);
       }
     }
     return labels;

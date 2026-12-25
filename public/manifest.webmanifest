@@ -1,0 +1,34 @@
+{
+  "name": "PlanTodo · 日计",
+  "short_name": "日计",
+  "description": "本地优先、反焦虑的现实时间账本：每日现实预算、白昼节拍、专注闭环与晚间收尾。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF8F4",
+  "theme_color": "#FAF8F4",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "闪念速记",
+      "short_name": "速记",
+      "description": "3 秒记下闪过的任务或念头",
+      "url": "./?capture=1",
+      "icons": [
+        {
+          "src": "./icon.png",
+          "sizes": "512x512",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

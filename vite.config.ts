@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
 function resolveBuildMeta(): { version: string; commit: string } {
-  let version = '0.4.0-beta.1';
+  let version = '1.0.0';
   try {
     const pkgRaw = fs.readFileSync(
       fileURLToPath(new URL('./package.json', import.meta.url)),

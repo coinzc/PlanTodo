@@ -40,6 +40,7 @@ export function ShutdownModal({
   const settings = usePlanStore((s) => s.settings);
   const addSubtask = usePlanStore((s) => s.addSubtask);
   const completeMultiDayShutdown = usePlanStore((s) => s.completeMultiDayShutdown);
+  const updateSettings = usePlanStore((s) => s.updateSettings);
   const exportJson = usePlanStore((s) => s.exportJson);
   const pushToast = usePlanStore((s) => s.pushToast);
 
@@ -67,6 +68,7 @@ export function ShutdownModal({
           t.bucket === 'planned' &&
           t.plannedDate &&
           dateSet.has(t.plannedDate) &&
+          t.kind !== 'event' &&
           t.status !== 'dropped'
       ),
     [tasks, dateSet]
@@ -80,6 +82,14 @@ export function ShutdownModal({
   const plannedMinutes = dayTasks.reduce((s, t) => s + t.estimatedMinutes, 0);
   const completedMinutes = completedTasks.reduce(
     (s, t) => s + t.estimatedMinutes,
+    0
+  );
+  const totalActualLoggedMinutes = dayTasks.reduce(
+    (s, t) => s + Math.max(0, t.actualMinutes),
+    0
+  );
+  const inProgressActualMinutes = unfinishedTasks.reduce(
+    (s, t) => s + Math.max(0, t.actualMinutes),
     0
   );
 
@@ -132,7 +142,16 @@ export function ShutdownModal({
         json,
         sortedDates[sortedDates.length - 1] ?? todayKey
       );
-      if (!backupRes.ok) {
+      if (backupRes.ok) {
+        try {
+          const parsed = JSON.parse(json) as { exportedAt?: string };
+          if (parsed.exportedAt) {
+            updateSettings({ lastSyncExportedAt: parsed.exportedAt });
+          }
+        } catch {
+          // ignore
+        }
+      } else {
         pushToast(`自动备份失败：${backupRes.error ?? '请检查目录权限'}`, 'warn');
       }
     }
@@ -191,6 +210,32 @@ export function ShutdownModal({
         </button>
       </div>
 
+      {/* Empty Day Guard (0 tasks planned) */}
+      {dayTasks.length === 0 ? (
+        <div className="mt-5">
+          <div className="rounded-[var(--radius-card)] bg-sunken px-5 py-6 text-center">
+            <p className="text-body font-medium text-ink">
+              这一天还没有排入任何计划条目
+            </p>
+            <p className="mt-1.5 text-caption text-ink-3 leading-relaxed">
+              无需空日收尾。你可以先记录今天的 1–3 件核心事，或者直接去规划明天。
+            </p>
+          </div>
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <button type="button" onClick={onClose} className="btn btn-ghost">
+              回到当前页
+            </button>
+            <button
+              type="button"
+              onClick={() => onFinished(false)}
+              className="btn btn-primary"
+            >
+              去规划明天 →
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Step 1: Daily Recap */}
       {step === 1 && (
         <div>
@@ -214,13 +259,19 @@ export function ShutdownModal({
               </p>
             </div>
             <div>
-              <p className="text-caption text-ink-3">时长</p>
+              <p className="text-caption text-ink-3">已完成预估</p>
               <p className="num mt-1.5 text-display font-medium text-ink">
                 {formatHM(completedMinutes)}
                 <span className="text-body-sm font-normal text-ink-3">
                   /{formatHM(plannedMinutes)}
                 </span>
               </p>
+              {totalActualLoggedMinutes > 0 && (
+                <p className="num mt-1 text-[11px] text-ink-3">
+                  实投 {formatHM(totalActualLoggedMinutes)}
+                  {inProgressActualMinutes > 0 && `（含进行中 ${formatHM(inProgressActualMinutes)}）`}
+                </p>
+              )}
             </div>
           </div>
 
@@ -266,9 +317,45 @@ export function ShutdownModal({
         <div className="mt-5 space-y-5">
           {unfinishedTasks.length > 0 ? (
             <div>
-              <p className="text-caption text-ink-3 mb-2">
-                为每条未完成项选择去向（不自动顺延）：
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <p className="text-caption text-ink-3">
+                  为每条未完成项选择去向（不自动顺延）：
+                </p>
+                {unfinishedTasks.length >= 2 && (
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDecisions((prev) => {
+                          const next = { ...prev };
+                          for (const t of unfinishedTasks) {
+                            if (!next[t.id]) next[t.id] = 'to_inbox';
+                          }
+                          return next;
+                        });
+                      }}
+                      className="rounded px-2 py-0.5 bg-sunken text-ink-2 hover:text-ink cursor-pointer"
+                    >
+                      未表决 → 收集箱
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDecisions((prev) => {
+                          const next = { ...prev };
+                          for (const t of unfinishedTasks) {
+                            if (!next[t.id]) next[t.id] = 'move_tomorrow';
+                          }
+                          return next;
+                        });
+                      }}
+                      className="rounded px-2 py-0.5 bg-accent-tint text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
+                    >
+                      未表决 → {moveLabel}
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="divide-y divide-rule/60">
                 {unfinishedTasks.map((task) => {
                   const selected = decisions[task.id];
@@ -455,6 +542,8 @@ export function ShutdownModal({
             </button>
           </div>
         </div>
+      )}
+        </>
       )}
     </Dialog>
   );

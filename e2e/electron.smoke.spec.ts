@@ -28,7 +28,7 @@ test('Electron desktop launches with preload bridge and syncs Fullscreen Clock t
       return await window.planDesktop?.getState();
     });
     expect(initialState?.isDesktop).toBe(true);
-    expect(initialState?.version).toBe('0.4.0-beta.1');
+    expect(initialState?.version).toBe('1.0.0');
     expect(initialState?.buildCommit).toBeTruthy();
 
     // 2. Open Fullscreen Clock (default theme 'obsidian' #111312) and verify titleBarOverlay override

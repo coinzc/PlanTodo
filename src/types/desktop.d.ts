@@ -6,6 +6,7 @@ export interface DesktopBridgeState {
   miniMode: boolean;
   fullScreen?: boolean;
   shortcut: string;
+  quickCaptureShortcut?: string;
   version: string;
   buildCommit?: string;
   isPortable?: boolean;
@@ -15,6 +16,29 @@ export interface DesktopBridgeState {
 export interface AutoBackupResult {
   ok: boolean;
   filePath?: string;
+  error?: string;
+}
+
+export interface ReadAutoBackupResult {
+  ok: boolean;
+  exists: boolean;
+  content?: string;
+  mtimeMs?: number;
+  exportedAt?: string | null;
+  error?: string;
+}
+
+export interface RemoteFetchRequest {
+  url: string;
+  method?: 'GET' | 'PUT' | 'HEAD' | 'OPTIONS' | 'PROPFIND';
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface RemoteFetchResult {
+  ok: boolean;
+  status: number;
+  text: string;
   error?: string;
 }
 
@@ -50,12 +74,17 @@ export interface PlanDesktopApi {
     overlay: { color: string; symbolColor: string } | null
   ) => void;
   updateTrayTooltip: (text: string) => void;
+  notify?: (title: string, body: string) => void;
+  onOpenQuickCapture?: (callback: () => void) => () => void;
+  finishQuickCapture?: (submitted: boolean) => void;
   chooseBackupDir: () => Promise<string | null>;
   writeAutoBackup: (
     dirPath: string,
     jsonContent: string,
     dateKey?: string
   ) => Promise<AutoBackupResult>;
+  readAutoBackup?: (dirPath: string) => Promise<ReadAutoBackupResult>;
+  fetchRemote?: (req: RemoteFetchRequest) => Promise<RemoteFetchResult>;
   getUpdateStatus?: () => Promise<DesktopUpdateStatus>;
   checkForUpdates?: () => Promise<DesktopUpdateStatus>;
   installUpdate?: () => Promise<{ action: string; url?: string }>;

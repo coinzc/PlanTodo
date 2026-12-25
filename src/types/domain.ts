@@ -1,6 +1,7 @@
 export type TaskBucket = 'inbox' | 'planned';
 export type TaskTier = 'core' | 'optional';
 export type TaskStatus = 'todo' | 'done' | 'dropped';
+export type TaskKind = 'focus' | 'event'; // 'event' = fixed meeting/calendar occupancy block
 export type ActualTimeSource = 'timer' | 'manual';
 
 export type UnfinishedReason =
@@ -30,10 +31,12 @@ export interface Task {
   estimatedMinutes: number;
   actualMinutes: number;
   status: TaskStatus;
+  notes?: string;
   subtasks: Subtask[];
   postponedCount: number;
   sortOrder?: number;
   scheduledStart?: string | null; // HH:mm optional timeblock on timeline (v2)
+  kind?: TaskKind; // 'focus' (default) or 'event' (meeting/calendar block)
   actualSource?: ActualTimeSource | null; // How actualMinutes was recorded (v2)
   splitFromId?: string | null; // Parent task ID if split via postpone advice (v2)
   createdAt: string;
@@ -45,6 +48,8 @@ export interface RoutineTemplate {
   title: string;
   estimatedMinutes: number;
   defaultTier: TaskTier;
+  daysOfWeek?: number[]; // v3: 0 (Sun) .. 6 (Sat); omitted = every day
+  defaultScheduledStart?: string | null; // v3: HH:mm optional default timeline slot
   createdAt: string;
 }
 
@@ -69,6 +74,14 @@ export interface DayReview {
   closedAt: string;
 }
 
+export interface WebDavSyncConfig {
+  enabled: boolean;
+  url: string;
+  username: string;
+  password: string;
+  lastSyncedAt?: string | null;
+}
+
 export interface UserSettings {
   defaultBudgetMinutes: number;
   dayStartHour: number;
@@ -78,6 +91,9 @@ export interface UserSettings {
   notificationsEnabled: boolean;
   theme: ThemeMode;
   autoBackupDir?: string | null;
+  lastSyncExportedAt?: string | null; // v3: tracks latest synced backup timestamp
+  webdavSync?: WebDavSyncConfig | null; // v3: optional BYOS WebDAV adapter
+  icsFeedUrl?: string | null; // v3: optional read-only ICS calendar subscription URL
   askActualOnComplete: boolean; // v2: prompt quick actual time if 0 on completion
   useEstimationBias: boolean; // v2: show bias-adjusted capacity & finish projection
   autoCheckUpdates?: boolean; // v2: desktop auto-check GitHub releases
@@ -91,10 +107,10 @@ export interface PlanData {
   settings: UserSettings;
 }
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export interface BackupSnapshot {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   exportedAt: string;
   data: PlanData;
 }

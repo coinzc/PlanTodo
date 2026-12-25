@@ -33,6 +33,7 @@ export function useClockAndAlerts(): Date {
   const timerRunning = useFocusTimerStore((s) => s.running);
   const timerTaskId = useFocusTimerStore((s) => s.taskId);
   const timerMode = useFocusTimerStore((s) => s.mode);
+  const timerPhase = useFocusTimerStore((s) => s.phase);
   const timerTarget = useFocusTimerStore((s) => s.targetSeconds);
   const timerElapsed = useFocusTimerStore((s) => s.elapsedSeconds);
 
@@ -111,6 +112,23 @@ export function useClockAndAlerts(): Date {
   // Sync browser tab title with focus timer or daily progress
   useEffect(() => {
     const todayKey = getLocalDateKey(now);
+    if (timerPhase === 'break' && timerRunning) {
+      const clock = formatSecondsClock(Math.max(0, timerTarget - timerElapsed));
+      const title = `[${clock}] 番茄休息中 · PlanTodo`;
+      document.title = title;
+      window.planDesktop?.updateTrayTooltip(title);
+      return;
+    }
+
+    if (timerPhase === 'ringing' && timerTaskId) {
+      const focusTask = tasks.find((t) => t.id === timerTaskId);
+      const label = focusTask ? focusTask.title.slice(0, 16) : '本轮专注';
+      const title = `[已到点] ${label} · PlanTodo`;
+      document.title = title;
+      window.planDesktop?.updateTrayTooltip(title);
+      return;
+    }
+
     if (timerRunning && timerTaskId) {
       const focusTask = tasks.find((t) => t.id === timerTaskId);
       const displaySec =
@@ -138,7 +156,7 @@ export function useClockAndAlerts(): Date {
       document.title = title;
       window.planDesktop?.updateTrayTooltip(title);
     }
-  }, [now, tasks, timerRunning, timerTaskId, timerMode, timerTarget, timerElapsed]);
+  }, [now, tasks, timerRunning, timerTaskId, timerMode, timerPhase, timerTarget, timerElapsed]);
 
   return now;
 }

@@ -289,6 +289,30 @@ export function CapacityBar({
         )}
       </div>
 
+      {/* Breakdown legend for inline variant too */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-3">
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className={`h-2 w-2 rounded-full ${isOver ? 'bg-danger' : 'bg-accent'}`}
+          />
+          核心 <span className="num text-ink-2">{formatHM(summary.coreMinutes)}</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              isOver ? 'bg-danger/45' : 'bg-accent/45'
+            }`}
+          />
+          备选 <span className="num text-ink-2">{formatHM(summary.optionalMinutes)}</span>
+        </span>
+        {hasUnderestimateBias && (
+          <span className="inline-flex items-center gap-1.5 text-amber">
+            <span className="h-2 w-2 rounded-full bg-amber-bar" />
+            偏差修正 <span className="num font-medium">{formatHM(adjustedMinutes)}</span>
+          </span>
+        )}
+      </div>
+
       {biasHint}
 
       {isOver && (
